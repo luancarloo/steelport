@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.26 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.28 · Acesso restrito</div>
   </div>
 </div>
 
@@ -3044,6 +3044,12 @@ function _dataLocalStr(d){
 }
 // Data do calendário, no fuso do computador. Use para validar "não pode ser futura".
 function hojeLocal(){ return _dataLocalStr(new Date()); }
+
+// Ordem natural (humana): "K-2" vem antes de "K-10" e "6,3 MM" antes de "10 MM".
+// O .sort() cru compara caractere a caractere e devolve 1, 10, 11, 12, 2, 3… —
+// era assim que a lista de BLs da Carga Geral (1…13, K-1…K-13) aparecia.
+const _ordemNatural = (a,b) =>
+  String(a==null?'':a).localeCompare(String(b==null?'':b), 'pt-BR', {numeric:true, sensitivity:'base'});
 // Data do DIA PORTUÁRIO em andamento — é esta que preenche e filtra descarga,
 // expedição, carga geral e granel.
 //
@@ -11706,7 +11712,7 @@ function atualizarBLsFaturamento(){
   const vAtual=fb.value;
 
   const normStr=s=>String(s||'').trim().toUpperCase();
-  let bls=_fatTodosBLs().sort();
+  let bls=_fatTodosBLs().sort(_ordemNatural);
 
   const getBLNavio  =bl=>_fatBLNavio(bl);
   const getBLCliente=bl=>_fatBLCliente(bl);
@@ -11801,7 +11807,7 @@ async function _fatRecarregarCG(){
 // montavam a deles a partir do coilsdb, então um BL só de carga geral (como os
 // de perfis/barras) simplesmente não existia para eles.
 function _fatBLsFaturaveis(){
-  return _fatTodosBLs().filter(bl=>!_fatBLNaoFaturavel(bl)).sort();
+  return _fatTodosBLs().filter(bl=>!_fatBLNaoFaturavel(bl)).sort(_ordemNatural);
 }
 
 // Todos os BLs do faturamento: bobinas + carga geral.
@@ -14473,7 +14479,7 @@ function _cgBuildQtyMap(arr){
 function cgRelPopulateBLFilter(){
   const sel=document.getElementById('cg-rel-bl'); if(!sel) return;
   const cur=sel.value;
-  const bls=[...new Set([...cgDescargas,...cgExpedicoes].map(r=>r.bl).filter(Boolean))].sort();
+  const bls=[...new Set([...cgDescargas,...cgExpedicoes].map(r=>r.bl).filter(Boolean))].sort(_ordemNatural);
   sel.innerHTML='<option value="">Todos os BLs</option>'+bls.map(b=>`<option value="${b}"${b===cur?' selected':''}>${b}</option>`).join('');
 }
 
@@ -17394,12 +17400,22 @@ function updateCgStats(){
   const turnoAtual=getPeriodoAtual();   // era uma cópia da regra de turno, que podia divergir
   const usuario=session?.nome||'';
   const pendentes=cgItems.filter(it=>cgSaldoDescarga(it)>0).length;
+  // Saldo pendente em PESO (o que ainda falta descarregar), não em número de
+  // itens. O peso do item é rateado pelo saldo, então zera sozinho quando o
+  // item termina — subtrair o peso descarregado deixaria sobra por causa da
+  // diferença entre o declarado e a balança.
+  const pesoPendente=cgItems.reduce((a,it)=>{
+    const q=parseFloat(it.qtd_total)||0, p=parseFloat(it.peso)||0;
+    const saldo=Math.max(cgSaldoDescarga(it),0);
+    return a + (q>0 ? saldo/q*p : 0);
+  },0);
   const fmtTon=kg=>{const t=kg/1000;return t>=0.001?t.toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})+' t':'0 t';};
   const pesoDesc=cgDescargas.filter(r=>r.data===hoje&&r.periodo===turnoAtual&&(!usuario||r.created_by===usuario)).reduce((a,r)=>a+(parseFloat(r.peso_kg)||0),0);
   const pesoExp =cgExpedicoes.filter(r=>r.data===hoje&&r.periodo===turnoAtual&&(!usuario||r.created_by===usuario)).reduce((a,r)=>a+(parseFloat(r.peso_kg)||0),0);
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
   set('cg-stat-itens',cgItems.length);
-  set('cg-stat-pend',pendentes);
+  set('cg-stat-pend',fmtTon(pesoPendente));
+  set('cg-stat-pend-sub',pendentes+(pendentes===1?' item com saldo':' itens com saldo'));
   set('cg-stat-desc-hoje',fmtTon(pesoDesc));
   set('cg-stat-exp-hoje',fmtTon(pesoExp));
   set('home-cg-itens',cgItems.length);
@@ -17468,7 +17484,7 @@ const _cgBancoCols=[
 function _cgBancoFillProdFilter(){
   const sel=document.getElementById('cg-f-produto'); if(!sel) return;
   const cur=sel.value;
-  const prods=[...new Set(cgItems.map(it=>it.produto).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const prods=[...new Set(cgItems.map(it=>it.produto).filter(Boolean))].sort(_ordemNatural);
   sel.innerHTML='<option value="">Todos</option>'+prods.map(p=>`<option value="${p}"${p===cur?' selected':''}>${p}</option>`).join('');
 }
 
@@ -17722,7 +17738,7 @@ function abrirCgSyncItens(){
   if(session?.role!=='admin'){ showToast('Apenas administradores podem sincronizar registros.','#e05c1a','#fff'); return; }
   const sel=document.getElementById('cg-sync-navio');
   if(sel){
-    const navios=[...new Set(cgItems.map(i=>i.navio).filter(Boolean))].sort();
+    const navios=[...new Set(cgItems.map(i=>i.navio).filter(Boolean))].sort(_ordemNatural);
     sel.innerHTML='<option value="">— Todos os navios —</option>'+navios.map(n=>'<option value="'+_esc(n)+'">'+_esc(n)+'</option>').join('');
   }
   _cgSyncDiffs=[];
@@ -17841,7 +17857,7 @@ async function cgAplicarSyncItens(){
 
 // ── Selects de BL ─────────────────────────────────────────────
 function cgPopulateBLSelects(){
-  const bls=[...new Set(cgItems.map(it=>it.bl))].sort();
+  const bls=[...new Set(cgItems.map(it=>it.bl))].sort(_ordemNatural);
   ['cg-desc-bl','cg-exp-bl'].forEach(id=>{
     const el=document.getElementById(id); if(!el) return;
     const cur=el.value;
@@ -17854,7 +17870,9 @@ function cgLoadDescricoes(modo){
   const selId=modo==='desc'?'cg-desc-descricao':'cg-exp-descricao';
   const bl=(document.getElementById(blId)?.value||'').toUpperCase();
   const el=document.getElementById(selId); if(!el) return;
-  const items=cgItems.filter(it=>it.bl.toUpperCase()===bl);
+  // na ordem natural também: 6,3 / 8 / 10 / 12,5 MM, não 10 / 12,5 / 6,3 / 8
+  const items=cgItems.filter(it=>it.bl.toUpperCase()===bl)
+    .sort((x,y)=>_ordemNatural(x.descricao, y.descricao));
   el.innerHTML='<option value="">— Selecione a descrição —</option>'+items.map(it=>{
     const saldo=cgSaldoDescarga(it);
     return `<option value="${it.descricao}">${it.descricao} [saldo: ${saldo} ${it.unidade||'UN'}]</option>`;
@@ -18550,7 +18568,9 @@ function _cgItemBlChange(modo,idx,val){
   _cgFormItems[modo][idx].qtd='';
   const descSel=document.getElementById(`cg-${modo}-desc-${idx}`);
   if(descSel){
-    const descs=val?cgItems.filter(x=>x.bl===val&&(modo==='desc'?cgSaldoDescarga(x):cgSaldoArmazem(x))>0).map(x=>x.descricao):[];
+    // mesma ordem natural do primeiro desenho da linha (6,3 antes de 10)
+    const descs=val?cgItems.filter(x=>x.bl===val&&(modo==='desc'?cgSaldoDescarga(x):cgSaldoArmazem(x))>0)
+      .map(x=>x.descricao).sort(_ordemNatural):[];
     descSel.innerHTML='<option value="">— Descrição —</option>'+descs.map(d=>`<option value="${d}">${d}</option>`).join('');
   }
   const qtdEl=document.getElementById(`cg-${modo}-qtd-${idx}`); if(qtdEl) qtdEl.value='';
@@ -18582,8 +18602,10 @@ function _cgUpdateItemSaldo(modo,idx){
 
 function _cgItemRowInner(modo,idx,it){
   const S='background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.5rem .7rem;border-radius:6px;font-size:13px;outline:none;';
-  const bls=[...new Set(cgItems.filter(x=>(modo==='desc'?cgSaldoDescarga(x):cgSaldoArmazem(x))>0).map(x=>x.bl))].sort();
-  const descs=it.bl?cgItems.filter(x=>x.bl===it.bl&&(modo==='desc'?cgSaldoDescarga(x):cgSaldoArmazem(x))>0).map(x=>x.descricao):[];
+  // Ordem natural nos dois: BL "K-2" antes de "K-10" (o .sort() de texto dava
+  // 1, 10, 11, 12, 2, 3...) e descrição "6,3 MM" antes de "10 MM".
+  const bls=[...new Set(cgItems.filter(x=>(modo==='desc'?cgSaldoDescarga(x):cgSaldoArmazem(x))>0).map(x=>x.bl))].sort(_ordemNatural);
+  const descs=it.bl?cgItems.filter(x=>x.bl===it.bl&&(modo==='desc'?cgSaldoDescarga(x):cgSaldoArmazem(x))>0).map(x=>x.descricao).sort(_ordemNatural):[];
   const blOpts='<option value="">— BL —</option>'+bls.map(b=>`<option value="${b}"${b===it.bl?' selected':''}>${b}</option>`).join('');
   const descOpts='<option value="">— Descrição —</option>'+descs.map(d=>`<option value="${d}"${d===it.descricao?' selected':''}>${d}</option>`).join('');
   return `<div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.4rem;">
@@ -20122,7 +20144,7 @@ alter table users add column if not exists email text;
     <!-- STAT CARDS -->
     <div class="rpt-summary-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:1.5rem;">
       <div class="rpt-summary-card"><div class="rpt-sum-label">ITENS CADASTRADOS</div><div class="rpt-sum-value" id="cg-stat-itens">0</div><div class="rpt-sum-unit">BL × descrição</div></div>
-      <div class="rpt-summary-card"><div class="rpt-sum-label">SALDO PENDENTE</div><div class="rpt-sum-value" style="color:#f97316;" id="cg-stat-pend">0</div><div class="rpt-sum-unit">itens com qtd restante</div></div>
+      <div class="rpt-summary-card"><div class="rpt-sum-label">SALDO PENDENTE</div><div class="rpt-sum-value" style="color:#f97316;" id="cg-stat-pend">0 t</div><div class="rpt-sum-unit" id="cg-stat-pend-sub">a descarregar</div></div>
       <div class="rpt-summary-card"><div class="rpt-sum-label">DESCARGAS HOJE</div><div class="rpt-sum-value" style="color:var(--info);" id="cg-stat-desc-hoje">0</div><div class="rpt-sum-unit">registros</div></div>
       <div class="rpt-summary-card"><div class="rpt-sum-label">EXPEDIÇÕES HOJE</div><div class="rpt-sum-value" style="color:var(--exp);" id="cg-stat-exp-hoje">0</div><div class="rpt-sum-unit">registros</div></div>
     </div>
