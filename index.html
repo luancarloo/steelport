@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.28 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.32 · Acesso restrito</div>
   </div>
 </div>
 
@@ -1459,6 +1459,7 @@ body{
           <input type="text" id="rpt-search" placeholder="Coil, motorista, obs..." oninput="renderReport()" style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:6px;font-size:14px;font-family:'Barlow Condensed',sans-serif;outline:none;width:100%;">
         </div>
       </div>
+      <div id="rpt-cg-aviso" style="grid-column:1/-1;"></div>
       <div id="rpt-kingspan-note" style="display:none;grid-column:1/-1;gap:1rem;flex-wrap:wrap;align-items:flex-start;">
         <div style="padding:.6rem 1rem;background:rgba(251,146,60,.08);border:1px solid rgba(251,146,60,.25);border-radius:8px;font-size:12px;color:#fb923c;font-family:'JetBrains Mono',monospace;flex:1;">
           🟧 <strong>Modo Kingspan:</strong> todos os BLs cujo cliente contém a palavra "Kingspan" (KINGSPAN, KINGSPAN -, KINGSPAN ISOESTE, etc.). <strong>Data Início / Data Fim</strong> filtram pela <strong>data de emissão</strong> (data em que o período foi marcado como Enviado).
@@ -2998,7 +2999,10 @@ async function openModule(mod){
   if(mod==='descarga')   { buildFilterSelects('d'); applyFilters('d'); preencherDataPeriodoLote('d'); }
   if(mod==='expedicao')  { buildFilterSelects('e'); applyFilters('e'); preencherDataPeriodoLote('e'); }
   if(mod==='database')   { buildDBNavSelect(); renderCoilsGrouped(); renderNaviosList(); }
-  if(mod==='relatorios') { buildRptSelects(); renderRptSummary(); renderReport(); }
+  if(mod==='relatorios') {
+    buildRptSelects(); renderRptSummary(); renderReport();
+    _rptGarantirCG();   // sem isto, um login cuja carga de fundo falhou fica sem os navios da carga geral
+  }
   if(mod==='usuarios')   { togglePermFields(); renderUsersList(); buildArmSelect(); }
   if(mod==='mapeamento') {
     applyMapOverrides(); buildMapFilters(); renderMapa(); mapSessaoRender();
@@ -8895,6 +8899,84 @@ function getPendingDischarge(filtDB, sPro, qs){
   return pend;
 }
 
+// As linhas da carga geral no formato dos filtros. O armazém de verdade está no BANCO
+// DE ITENS; o campo `armazem` da descarga é a PRAÇA (102, Az02 fundos, Az 1 e 2…), e era
+// a praça que aparecia no filtro de armazém — filtrar por uma praça não achava nada.
+function _rptCgLinhas(){
+  const d=(typeof cgDescargas!=='undefined'&&Array.isArray(cgDescargas))?cgDescargas:[];
+  const e=(typeof cgExpedicoes!=='undefined'&&Array.isArray(cgExpedicoes))?cgExpedicoes:[];
+  if(!d.length && !e.length) return [];
+  const armCG=_cgArmazemResolver();
+  return [...d,...e].map(r=>({...r, armazem:armCG(r.bl,r.descricao)}));
+}
+function _rptTemCG(){
+  return ((typeof cgDescargas!=='undefined'&&cgDescargas.length)||
+          (typeof cgExpedicoes!=='undefined'&&cgExpedicoes.length))?true:false;
+}
+
+// O `cgDescargas` é carregado em segundo plano no LOGIN. Se aquela carga falhar (rede,
+// servidor fora, aparelho que nunca abriu a Carga Geral), os navios e BLs dela ficam
+// fora dos filtros do relatório e a tela não dizia nada — parecia que o navio não
+// existe. Agora o relatório tenta de novo ao abrir e, se não conseguir, avisa.
+let _rptCgFalhou = false;
+async function _rptGarantirCG(){
+  if(_rptTemCG() || typeof loadCgFromSupabase!=='function') return;
+  try{ await loadCgFromSupabase(); }catch(e){}
+  _rptCgFalhou = !_rptTemCG();
+  buildRptSelects(); renderRptSummary(); renderReport();
+}
+async function _rptRecarregarCG(){
+  showLoading('Carregando a carga geral…');
+  try{ await loadCgFromSupabase(); }catch(e){}
+  hideLoading();
+  _rptCgFalhou = !_rptTemCG();
+  buildRptSelects(); renderRptSummary(); renderReport();
+  showToast(_rptTemCG()?'✓ Carga geral carregada.':'⚠ Não consegui carregar a carga geral — tente de novo.',
+            _rptTemCG()?'#22c55e':'#e05c1a', _rptTemCG()?'#000':'#fff');
+}
+function rptIrParaViagens(){
+  const t=document.getElementById('rpt-tipo'); if(!t) return;
+  t.value='viagens'; renderRptSummary(); renderReport();
+}
+
+// Linha acima dos resultados: diz quanta carga geral está carregada, avisa quando não
+// está, e explica quando a seleção só existe na carga geral (os relatórios por navio,
+// cliente, BL etc. contam BOBINAS; a carga geral é contada em fardos/peças e aparece no
+// relatório de Viagens).
+function _rptAvisoCG(){
+  const el=document.getElementById('rpt-cg-aviso'); if(!el) return;
+  const tipo=document.getElementById('rpt-tipo')?.value||'';
+  const n=v=>Number(v||0).toLocaleString('pt-BR');
+  if(!_rptTemCG()){
+    el.innerHTML=`<div style="background:rgba(224,92,26,.12);border:1px solid rgba(224,92,26,.45);border-radius:8px;padding:.7rem 1rem;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;">
+      <span style="font-size:12px;font-weight:700;color:#e05c1a;font-family:'JetBrains Mono',monospace;">⚠ A CARGA GERAL NÃO FOI CARREGADA</span>
+      <span style="font-size:12px;color:var(--muted);">Navios e BLs que só existem nela (perfis, barras) não aparecem nos filtros deste módulo.</span>
+      <button class="btn btn-secondary btn-sm" style="margin-left:auto;font-size:11px;" onclick="_rptRecarregarCG()">↻ CARREGAR AGORA</button>
+    </div>`;
+    return;
+  }
+  if(tipo==='viagens'){
+    el.innerHTML=`<div style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:.5px;">
+      CARGA GERAL CARREGADA: ${n(cgDescargas.length)} descarga(s) · ${n(cgExpedicoes.length)} expedição(ões) · ${n((typeof cgItems!=='undefined'?cgItems:[]).length)} item(ns) do banco
+    </div>`;
+    return;
+  }
+  // seleção que só existe na carga geral
+  const cg=_rptCgLinhas();
+  const soCG=[];
+  _rptGetSelected('rpt-navio').forEach(x=>{
+    if(!coilsDB.some(c=>c.navio===x) && !records.some(r=>r.navio===x) && cg.some(r=>r.navio===x)) soCG.push('navio '+x);
+  });
+  _rptGetSelected('rpt-bl').forEach(x=>{
+    if(!coilsDB.some(c=>c.bl===x) && !records.some(r=>r.bl===x) && cg.some(r=>r.bl===x)) soCG.push('BL '+x);
+  });
+  el.innerHTML = soCG.length ? `<div style="background:rgba(59,130,246,.10);border:1px solid rgba(59,130,246,.35);border-radius:8px;padding:.7rem 1rem;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;">
+      <span style="font-size:12px;font-weight:700;color:var(--info);font-family:'JetBrains Mono',monospace;">ℹ SÓ CARGA GERAL: ${_esc(soCG.join(', '))}</span>
+      <span style="font-size:12px;color:var(--muted);">Este relatório conta bobinas; a carga geral (fardos e peças) é contada no relatório de Viagens.</span>
+      <button class="btn btn-info btn-sm" style="margin-left:auto;font-size:11px;" onclick="rptIrParaViagens()">🚚 VER EM VIAGENS</button>
+    </div>` : '';
+}
+
 function buildRptSelects(){
   // Cascading: cada dropdown filtra apenas opções válidas conforme os demais selecionados
   const sNav = _rptGetSelected('rpt-navio');
@@ -8907,10 +8989,11 @@ function buildRptSelects(){
   const all=[...records,...expedicoes];
   // No relatório de Viagens os filtros precisam enxergar também a Carga Geral, senão
   // placas e navios que só existem lá ficariam fora das listas.
-  const cg = document.getElementById('rpt-tipo')?.value==='viagens'
-    ? [...(typeof cgDescargas!=='undefined'?cgDescargas:[]),
-       ...(typeof cgExpedicoes!=='undefined'?cgExpedicoes:[])]
-    : [];
+  // A carga geral entra nos filtros de TODOS os relatórios. Antes entrava só no de
+  // Viagens, e por isso um navio que só tem carga geral (KOSZALIN, por exemplo: 88
+  // itens, 1.053 descargas e nenhuma bobina) simplesmente não existia na lista de
+  // navios enquanto o tipo de relatório fosse outro.
+  const cg = _rptCgLinhas();
   const pool=[...coilsDB,...all,...cg];
 
   // Helper: filtra pool respeitando todos os outros filtros (exceto o próprio)
@@ -8931,12 +9014,15 @@ function buildRptSelects(){
     el.scrollTop=scrollTop;
   };
 
-  repopulate('rpt-navio',   [...new Set(poolFor('n').map(r=>r.navio).filter(Boolean))].sort(), sNav);
-  repopulate('rpt-cliente', [...new Set(poolFor('c').map(r=>r.cliente).filter(Boolean))].sort(), sCli);
-  repopulate('rpt-bl',      [...new Set(poolFor('b').map(r=>r.bl).filter(Boolean))].sort(), sBl);
-  repopulate('rpt-armazem', [...new Set(poolFor('a').map(r=>armazemLabel(r.armazem)).filter(Boolean))].sort(), sArm);
-  repopulate('rpt-produto', [...new Set(poolFor('p').map(r=>r.produto).filter(Boolean))].sort(), sPro);
-  repopulate('rpt-veiculo', [...new Set(poolFor('v').map(r=>r.veiculo).filter(Boolean))].sort(), sVei);
+  // ordem natural: K-2 antes de K-10, 6,3 MM antes de 10 MM (o .sort() cru compara
+  // caractere a caractere e devolvia K-1, K-11, K-12, K-13, K-2…)
+  repopulate('rpt-navio',   [...new Set(poolFor('n').map(r=>r.navio).filter(Boolean))].sort(_ordemNatural), sNav);
+  repopulate('rpt-cliente', [...new Set(poolFor('c').map(r=>r.cliente).filter(Boolean))].sort(_ordemNatural), sCli);
+  repopulate('rpt-bl',      [...new Set(poolFor('b').map(r=>r.bl).filter(Boolean))].sort(_ordemNatural), sBl);
+  repopulate('rpt-armazem', [...new Set(poolFor('a').map(r=>armazemLabel(r.armazem)).filter(Boolean))].sort(_ordemNatural), sArm);
+  repopulate('rpt-produto', [...new Set(poolFor('p').map(r=>r.produto).filter(Boolean))].sort(_ordemNatural), sPro);
+  repopulate('rpt-veiculo', [...new Set(poolFor('v').map(r=>r.veiculo).filter(Boolean))].sort(_ordemNatural), sVei);
+  _rptAvisoCG();
 }
 
 function clearRptFilters(){
@@ -9180,9 +9266,28 @@ let _viagGap = 10;   // minutos
 let _viagPage = 0;
 const VIAG_PAGE = 60;
 
+// O armazém de verdade da carga geral está no BANCO DE ITENS (`bulk_items.armazem`:
+// PORTO, Pratico). O que a descarga grava em `bulk_descargas.armazem` é a PRAÇA — o
+// lugar dentro do armazém ("102", "Az02 fundos", "Az 1 e 2") — e era a praça que
+// aparecia na coluna DESTINO / ARMAZÉM do relatório para os navios de carga geral.
+// Aqui o armazém é resolvido pelo item (BL + descrição); se aquele item não tiver
+// armazém preenchido, cai para o armazém de qualquer item do mesmo BL.
+function _cgArmazemResolver(){
+  const lista=(typeof cgItems!=='undefined' && Array.isArray(cgItems))?cgItems:[];
+  const porItem=Object.create(null), porBl=Object.create(null);
+  for(const it of lista){
+    const arm=String(it.armazem||'').trim(); if(!arm) continue;
+    porItem[_cgQtyKey(it.bl,it.descricao)]=arm;
+    const kb=String(it.bl||'').toUpperCase();
+    if(!porBl[kb]) porBl[kb]=arm;
+  }
+  return (bl,descricao)=> porItem[_cgQtyKey(bl,descricao)] || porBl[String(bl||'').toUpperCase()] || '';
+}
+
 // Traz os 4 conjuntos (bobinas + carga geral) para um formato único.
 function _viagNormalizar(){
   const out=[];
+  const armCG=_cgArmazemResolver();
   const put=(r,mov,origem,destino,volumes,peso,ts)=>out.push({
     mov, origem,
     veiculo:(r.veiculo||'').trim().toUpperCase(),
@@ -9197,9 +9302,9 @@ function _viagNormalizar(){
   (records||[]).forEach(r=>put(r,'DESCARGA','Bobinas', r.armazem, 1, parseFloat(r.pesob)||0, r.registradoEm));
   (expedicoes||[]).forEach(r=>put(r,'EXPEDIÇÃO','Bobinas', r.obs, 1, parseFloat(r.pesob)||0, r.registradoEm));
   (typeof cgDescargas!=='undefined'?cgDescargas:[]).forEach(r=>
-    put(r,'DESCARGA','Carga Geral', r.armazem, parseFloat(r.quantidade)||0, parseFloat(r.peso_kg)||0, r.created_at));
+    put(r,'DESCARGA','Carga Geral', armCG(r.bl,r.descricao), parseFloat(r.quantidade)||0, parseFloat(r.peso_kg)||0, r.created_at));
   (typeof cgExpedicoes!=='undefined'?cgExpedicoes:[]).forEach(r=>
-    put(r,'EXPEDIÇÃO','Carga Geral', r.destino||r.armazem, parseFloat(r.quantidade)||0, parseFloat(r.peso_kg)||0, r.created_at));
+    put(r,'EXPEDIÇÃO','Carga Geral', r.destino||armCG(r.bl,r.descricao), parseFloat(r.quantidade)||0, parseFloat(r.peso_kg)||0, r.created_at));
   return out;
 }
 
@@ -14289,8 +14394,12 @@ function _cgEnfileira(tbl, reg, aviso){
 }
 
 function _cgSanitizeReg(tbl, reg){
-  if(tbl==='bulk_expedicoes'){ const {armazem:_omit, ...rest}=reg; return rest; }
-  return reg;
+  let r=reg;
+  if(tbl==='bulk_expedicoes'){ const {armazem:_omit, ...rest}=r; r=rest; }
+  // sem a coluna no servidor o INSERT inteiro seria recusado (42703): tira o campo
+  // e deixa o registro subir sem ele (o TPA continua salvo neste aparelho).
+  if(_cgTpaCol[tbl]!==true && 'tpa' in r){ const {tpa:_t, ...sem}=r; r=sem; }
+  return r;
 }
 // ── Estado de mudanças locais pendentes (sync robusto de edição/exclusão) ──
 // Sem isto o merge periódico (cgSyncNow) ressuscitaria exclusões e reverteria edições
@@ -14440,13 +14549,13 @@ const CG_SYNC_MS = 45000;
 function cgStartSync(){
   cgSyncNow();
   if(_cgSyncInterval) clearInterval(_cgSyncInterval);
-  _cgSyncInterval = setInterval(()=>{ if(!document.hidden) cgSyncNow(); }, CG_SYNC_MS);
+  _cgSyncInterval = setInterval(()=>{ if(!document.hidden){ cgSyncNow(); cgDataSincronizar(); } }, CG_SYNC_MS);
 }
 
 // Voltou para a tela: sincroniza já o que ficou parado.
 document.addEventListener('visibilitychange', ()=>{
   if(document.hidden) return;
-  if(_cgSyncInterval) cgSyncNow();
+  if(_cgSyncInterval){ cgSyncNow(); cgDataSincronizar(); }
 });
 
 function cgStopSync(){
@@ -15190,10 +15299,13 @@ function renderCargaGeral(){
   cgPopulateBLSelects();
   cgStartSync();
   const hoje=dataOperacional();
-  ['cg-desc-data','cg-exp-data','cg-desc-filtro-data','cg-exp-filtro-data'].forEach(id=>{
+  ['cg-desc-filtro-data','cg-exp-filtro-data'].forEach(id=>{
     const el=document.getElementById(id); if(el&&!el.value) el.value=hoje;
   });
-  cgAutoFillPeriodo();
+  // data e período do lançamento seguem o dia portuário enquanto ninguém mexer
+  _cgDataAuto={desc:true, exp:true};
+  cgDataSincronizar();
+  _cgChecarColunaTpa();
   cgRenderItems('desc');
   cgRenderItems('exp');
 }
@@ -17488,11 +17600,55 @@ function _cgBancoFillProdFilter(){
   sel.innerHTML='<option value="">Todos</option>'+prods.map(p=>`<option value="${p}"${p===cur?' selected':''}>${p}</option>`).join('');
 }
 
+// Armazém e unidade saem dos próprios itens (nada de lista fixa: o que não existe
+// no banco não aparece no filtro). "(sem armazém)" acha o que falta cadastrar.
+function _cgBancoFillSelect(id, valores, rotuloTodos, extra){
+  const sel=document.getElementById(id); if(!sel) return;
+  const cur=sel.value;
+  const ops=['<option value="">'+rotuloTodos+'</option>'];
+  if(extra) ops.push(`<option value="${extra.value}"${extra.value===cur?' selected':''}>${extra.label}</option>`);
+  valores.forEach(v=>ops.push(`<option value="${_esc(v)}"${v===cur?' selected':''}>${_esc(v)}</option>`));
+  sel.innerHTML=ops.join('');
+  if(sel.value!==cur) sel.value='';   // o valor que estava filtrado deixou de existir
+}
+function _cgBancoFillFiltros(){
+  _cgBancoFillProdFilter();
+  const arms=[...new Set(cgItems.map(it=>String(it.armazem||'').trim()).filter(Boolean))].sort(_ordemNatural);
+  _cgBancoFillSelect('cg-f-armazem', arms, 'Todos', {value:'__sem__', label:'(sem armazém)'});
+  const unis=[...new Set(cgItems.map(it=>String(it.unidade||'').trim()).filter(Boolean))].sort(_ordemNatural);
+  _cgBancoFillSelect('cg-f-unidade', unis, 'Todas');
+}
+function cgLimparFiltrosBanco(){
+  ['cg-f-bl','cg-f-navio','cg-f-cliente','cg-f-produto','cg-f-armazem','cg-f-descricao','cg-f-unidade','cg-f-status']
+    .forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+  renderCgBanco();
+}
+
+// Com vários filtros ao mesmo tempo é fácil olhar uma lista curta e achar que o banco
+// está vazio: a linha abaixo dos filtros diz quantos itens ficaram e o que está filtrando.
+function _cgBancoResumoFiltro(n){
+  const el=document.getElementById('cg-banco-filtro-resumo'); if(!el) return;
+  const ativos=[];
+  const add=(rot,v)=>{ if(v) ativos.push(rot+': '+v); };
+  add('BL',_cgV('cg-f-bl')); add('Navio',_cgV('cg-f-navio')); add('Cliente',_cgV('cg-f-cliente'));
+  add('Produto',_cgV('cg-f-produto'));
+  const fa=_cgV('cg-f-armazem'); add('Armazém', fa==='__sem__'?'(sem armazém)':fa);
+  add('Descrição',_cgV('cg-f-descricao')); add('Unidade',_cgV('cg-f-unidade'));
+  add('Status',{pendente:'A descarregar',a_expedir:'A expedir',completo:'Completo'}[_cgV('cg-f-status')]);
+  const tot=cgItems.length;
+  el.innerHTML = ativos.length
+    ? `${n} de ${tot} ${tot===1?'item':'itens'} — <span style="color:var(--accent);">${_esc(ativos.join('  ·  '))}</span>`
+    : `${tot} ${tot===1?'item':'itens'} no banco`;
+}
+
 function _cgBancoRows(){
   const fBl     =(_cgV('cg-f-bl')).toLowerCase();
   const fNav    =(_cgV('cg-f-navio')).toLowerCase();
   const fCli    =(_cgV('cg-f-cliente')).toLowerCase();
   const fProd   = _cgV('cg-f-produto');
+  const fArm    = _cgV('cg-f-armazem');
+  const fDesc   =(_cgV('cg-f-descricao')).toLowerCase();
+  const fUni    = _cgV('cg-f-unidade');
   const fStatus = _cgV('cg-f-status');
   const descMap=_cgBuildQtyMap(cgDescargas);
   const expMap =_cgBuildQtyMap(cgExpedicoes);
@@ -17502,6 +17658,11 @@ function _cgBancoRows(){
     if(fNav && !(it.navio||'').toLowerCase().includes(fNav)) continue;
     if(fCli && !(it.cliente||'').toLowerCase().includes(fCli)) continue;
     if(fProd && (it.produto||'').toLowerCase()!==fProd.toLowerCase()) continue;
+    const armIt=String(it.armazem||'').trim();
+    if(fArm==='__sem__' && armIt) continue;
+    if(fArm && fArm!=='__sem__' && armIt.toLowerCase()!==fArm.toLowerCase()) continue;
+    if(fDesc && !(it.descricao||'').toLowerCase().includes(fDesc)) continue;
+    if(fUni && String(it.unidade||'').trim().toLowerCase()!==fUni.toLowerCase()) continue;
     const k=_cgQtyKey(it.bl,it.descricao);
     const desc=descMap[k]||0, exp=expMap[k]||0;
     const sDesc=Math.max(0,(it.qtd_total||0)-desc);
@@ -17517,8 +17678,9 @@ function _cgBancoRows(){
 }
 
 function renderCgBanco(){
-  _cgBancoFillProdFilter();
+  _cgBancoFillFiltros();
   const rows=_cgBancoRows();
+  _cgBancoResumoFiltro(rows.length);
   const el=document.getElementById('cg-banco-list');
   if(!el) return;
   if(!rows.length){ el.innerHTML='<div class="empty-state"><span class="empty-icon">📦</span>Nenhum item encontrado.</div>'; return; }
@@ -17981,7 +18143,7 @@ function renderCgDescHoje(){
   if(!lista.length){ el.innerHTML='<div class="empty-state"><span class="empty-icon">📥</span>Nenhuma descarga para esta data.</div>'; return; }
   const isAdmin=session?.role==='admin';
   el.innerHTML=`<div style="overflow-x:auto;"><table style="min-width:1000px;">
-    <thead><tr><th>BL</th><th>NAVIO</th><th>PRODUTO</th><th>DESCRIÇÃO</th><th>QTD</th><th>PESO (kg)</th><th>VEÍCULO</th><th>MOTORISTA</th><th>ARMAZÉM</th><th>PERÍODO</th><th>OBS</th><th>USUÁRIO</th><th></th></tr></thead>
+    <thead><tr><th>BL</th><th>NAVIO</th><th>PRODUTO</th><th>DESCRIÇÃO</th><th>QTD</th><th>PESO (kg)</th><th>VEÍCULO</th><th>MOTORISTA</th><th>PRAÇA</th><th>PERÍODO</th><th>TPA</th><th>OBS</th><th>USUÁRIO</th><th></th></tr></thead>
     <tbody>${lista.map((r,i)=>{
       const canAct=isAdmin||(r.created_by&&r.created_by===session?.nome);
       return `<tr style="${i%2===0?'background:var(--surface2)':''}">
@@ -17992,7 +18154,8 @@ function renderCgDescHoje(){
       <td style="font-weight:700;color:var(--info);">${r.quantidade} ${_esc(r.unidade)||'UN'}</td>
       <td style="font-family:'JetBrains Mono',monospace;">${r.peso_kg?Number(r.peso_kg).toLocaleString('pt-BR'):'—'}</td>
       <td>${_esc(r.veiculo)||'—'}</td><td>${_esc(r.motorista)||'—'}</td>
-      <td>${_esc(r.armazem)||'—'}</td><td>${_esc(r.periodo)||'—'}</td><td>${_esc(r.obs)||'—'}</td>
+      <td>${_esc(r.armazem)||'—'}</td><td>${_esc(r.periodo)||'—'}</td>
+      <td style="font-family:'JetBrains Mono',monospace;">${_esc(r.tpa)||'—'}</td><td>${_esc(r.obs)||'—'}</td>
       <td style="color:var(--muted);font-size:12px;">${_esc(r.created_by)||'—'}</td>
       <td style="white-space:nowrap;"><button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="printCgTicketDescarga('${r.id}')" title="Imprimir ticket desta descarga">🖨</button>${canAct?`<button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="editarCgReg('desc','${r.id}')">✎</button>`:''} ${canAct?`<button class="btn btn-sm btn-danger" onclick="excluirCgDescarga('${r.id}')">✕</button>`:''}</td>
     </tr>`;}).join('')}</tbody>
@@ -18098,7 +18261,7 @@ function renderCgExpHoje(){
   if(!lista.length){ el.innerHTML='<div class="empty-state"><span class="empty-icon">📤</span>Nenhuma expedição para esta data.</div>'; return; }
   const isAdmin=session?.role==='admin';
   el.innerHTML=`<div style="overflow-x:auto;"><table style="min-width:1000px;">
-    <thead><tr><th>BL</th><th>NAVIO</th><th>PRODUTO</th><th>DESCRIÇÃO</th><th>QTD</th><th>PESO (kg)</th><th>⚖ PESAGEM PORTO</th><th>VEÍCULO</th><th>MOTORISTA</th><th>DESTINO</th><th>PERÍODO</th><th>OBS</th><th>USUÁRIO</th><th></th></tr></thead>
+    <thead><tr><th>BL</th><th>NAVIO</th><th>PRODUTO</th><th>DESCRIÇÃO</th><th>QTD</th><th>PESO (kg)</th><th>⚖ PESAGEM PORTO</th><th>VEÍCULO</th><th>MOTORISTA</th><th>DESTINO</th><th>PERÍODO</th><th>TPA</th><th>OBS</th><th>USUÁRIO</th><th></th></tr></thead>
     <tbody>${lista.map((r,i)=>{
       const canAct=isAdmin||(r.created_by&&r.created_by===session?.nome);
       return `<tr style="${i%2===0?'background:var(--surface2)':''}">
@@ -18118,7 +18281,8 @@ function renderCgExpHoje(){
            +'<br><span style="color:var(--muted);">tk '+_esc(pz.ticket)+'</span></td>';
        })()}
       <td>${_esc(r.veiculo)||'—'}</td><td>${_esc(r.motorista)||'—'}</td>
-      <td>${_esc(r.destino)||'—'}</td><td>${_esc(r.periodo)||'—'}</td><td>${_esc(r.obs)||'—'}</td>
+      <td>${_esc(r.destino)||'—'}</td><td>${_esc(r.periodo)||'—'}</td>
+      <td style="font-family:'JetBrains Mono',monospace;">${_esc(r.tpa)||'—'}</td><td>${_esc(r.obs)||'—'}</td>
       <td style="color:var(--muted);font-size:12px;">${_esc(r.created_by)||'—'}</td>
       <td style="white-space:nowrap;">
         <button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="reprintCgTicketByExpId('${r.id}')">🖨</button>
@@ -18186,6 +18350,7 @@ function editarCgReg(modo,id){
   document.getElementById('cg-edit-veiculo').value=rec.veiculo||'';
   document.getElementById('cg-edit-motorista').value=rec.motorista||'';
   document.getElementById('cg-edit-obs').value=rec.obs||'';
+  const _edTpa=document.getElementById('cg-edit-tpa'); if(_edTpa) _edTpa.value=rec.tpa||'';
   const armazDiv=document.getElementById('cg-edit-armazem-row');
   const destDiv=document.getElementById('cg-edit-destino-row');
   if(modo==='desc'){
@@ -18208,6 +18373,7 @@ async function salvarEdicaoCgReg(){
   const veiculo=(document.getElementById('cg-edit-veiculo').value||'').trim();
   const motorista=(document.getElementById('cg-edit-motorista').value||'').trim();
   const obs=(document.getElementById('cg-edit-obs').value||'').trim();
+  const tpa=(document.getElementById('cg-edit-tpa')?.value||'').trim().toUpperCase();
   const armazem=(document.getElementById('cg-edit-armazem').value||'').trim();
   const destino=(document.getElementById('cg-edit-destino').value||'').trim();
   if(!data){showToast('⚠ Preencha a Data.','#f59e0b','#000');return;}
@@ -18216,14 +18382,14 @@ async function salvarEdicaoCgReg(){
   const arr=modo==='desc'?cgDescargas:cgExpedicoes;
   const idx=arr.findIndex(r=>r.id===id);
   if(idx<0){showToast('Registro não encontrado.','#e05c1a','#fff');return;}
-  arr[idx]={...arr[idx],data,periodo,veiculo,motorista,obs,...(modo==='desc'?{armazem}:{destino})};
+  arr[idx]={...arr[idx],data,periodo,veiculo,motorista,obs,tpa,...(modo==='desc'?{armazem}:{destino})};
   _cgMarkEdited(id);
   if(modo==='desc')saveCgDescargas();else saveCgExpedicoes();
   closeModal('modal-cg-edit');
   if(SUPA_URL&&SUPA_KEY){
     const tbl=modo==='desc'?'bulk_descargas':'bulk_expedicoes';
     _cgSetSyncStatus('syncing');
-    const patch={data,periodo,veiculo,motorista,obs,...(modo==='desc'?{armazem}:{destino})};
+    const patch={data,periodo,veiculo,motorista,obs,...(_cgTpaCol[tbl]===true?{tpa}:{}),...(modo==='desc'?{armazem}:{destino})};
     supa(`${tbl}?id=eq.${id}`,{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify(patch)})
       .then(()=>{ _cgClearEdited(id); _cgSetSyncStatus('ok'); })
       .catch(e=>{_cgSetSyncStatus('error');showToast('Erro ao salvar no servidor: '+e.message,'#e05c1a','#fff');});
@@ -18254,6 +18420,7 @@ const _cgHistCols=[
   {key:'veiculo',  label:'VEÍCULO',   val:r=>r.veiculo},
   {key:'motorista',label:'MOTORISTA', val:r=>r.motorista},
   {key:'praca',    label:'PRAÇA',     val:r=>r.armazem},
+  {key:'tpa',      label:'TPA',       val:r=>r.tpa},
   {key:'usuario',  label:'USUÁRIO',   val:r=>r.created_by},
   {key:'obs',      label:'OBS',       val:r=>r.obs}
 ];
@@ -18327,14 +18494,15 @@ function renderCgHistorico(){
       <td style="font-weight:700;">${r.quantidade} ${_esc(r.unidade)||'UN'}</td>
       <td>${_esc(r.veiculo)||'—'}</td><td>${_esc(r.motorista)||'—'}</td>
       <td>${_esc(r.armazem)||'—'}</td>
+      <td style="font-family:'JetBrains Mono',monospace;">${_esc(r.tpa)||'—'}</td>
       <td style="color:var(--muted);font-size:12px;">${_esc(r.created_by)||'—'}</td>
       <td>${_esc(r.obs)||'—'}</td>
     </tr>`).join('')}
     ${(()=>{ // subtotais: QTD (col 6)
       const qtd=todos.reduce((a,r)=>a+(parseFloat(r.quantidade)||0),0);
       const peso=todos.reduce((a,r)=>a+(parseFloat(r.peso_kg)||0),0);
-      return _totalRowHtml(12,{6:Number(qtd).toLocaleString('pt-BR')+' un',
-        7:'', 8:'', 9:'', 10:'', 11:'Peso: '+Number(peso).toLocaleString('pt-BR')+' kg'},
+      return _totalRowHtml(13,{6:Number(qtd).toLocaleString('pt-BR')+' un',
+        7:'', 8:'', 9:'', 10:'', 11:'', 12:'Peso: '+Number(peso).toLocaleString('pt-BR')+' kg'},
         `TOTAL (${todos.length} reg.)`);
     })()}</tbody>
   </table></div>`;
@@ -18343,8 +18511,8 @@ function renderCgHistorico(){
 function exportCgHistorico(){
   const rows=_cgHistRows();
   if(!rows.length){ showToast('⚠ Nada para exportar com os filtros atuais.','#f59e0b','#000'); return; }
-  const head=[['TIPO','DATA','PERÍODO','BL','NAVIO','CLIENTE','PRODUTO','DESCRIÇÃO','QTD','UNIDADE','PESO (kg)','VEÍCULO','MOTORISTA','PRAÇA','DESTINO','USUÁRIO','OBS']];
-  rows.forEach(r=>head.push([r._tipo,r.data,r.periodo||'',r.bl,r.navio||'',r.cliente||'',r.produto||'',r.descricao,r.quantidade,r.unidade||'UN',r.peso_kg||0,r.veiculo||'',r.motorista||'',r.armazem||'',r.destino||'',r.created_by||'',r.obs||'']));
+  const head=[['TIPO','DATA','PERÍODO','BL','NAVIO','CLIENTE','PRODUTO','DESCRIÇÃO','QTD','UNIDADE','PESO (kg)','VEÍCULO','MOTORISTA','PRAÇA','DESTINO','TPA','USUÁRIO','OBS']];
+  rows.forEach(r=>head.push([r._tipo,r.data,r.periodo||'',r.bl,r.navio||'',r.cliente||'',r.produto||'',r.descricao,r.quantidade,r.unidade||'UN',r.peso_kg||0,r.veiculo||'',r.motorista||'',r.armazem||'',r.destino||'',r.tpa||'',r.created_by||'',r.obs||'']));
   _xlsxStyled({
     filename:'4SIDES_CargaGeral_Historico_'+new Date().toISOString().split('T')[0]+'.xlsx',
     sheets:[{ name:'Historico', title:'🕐 CARGA GERAL — HISTÓRICO', aoa:head, dateCols:[1], numFmts:{8:'#,##0',10:'#,##0'} }]
@@ -18538,6 +18706,151 @@ function exportCgXLSX(){
 // ── Multi-item form (Descarga / Expedição) ────────────────────
 let _cgFormItems = {desc:[], exp:[]};
 
+// ══════════════════════════════════════════════════════════════
+// DATA PORTUÁRIA nos formulários da Carga Geral
+// ══════════════════════════════════════════════════════════════
+// O dia portuário vira às 07h (P1): das 00h às 06h59 o lançamento pertence ao dia
+// ANTERIOR — é o que `dataOperacional()` devolve. O formulário preenchia data e
+// período UMA vez, ao abrir o módulo, e só quando o campo estava vazio: num tablet
+// que fica dias com a tela aberta a data envelhecia e a descarga nascia com dia
+// anterior ao que estava acontecendo. Agora, enquanto o usuário não mexer, data e
+// período acompanham o relógio; se ele mexer, o valor é respeitado, mas a tela avisa
+// e a confirmação pergunta de novo sempre que não for o dia/período portuário.
+let _cgDataAuto = {desc:true, exp:true};
+
+function _cgDataTocada(modo){
+  _cgDataAuto[modo]=false;
+  _cgAvisoData(modo);
+  _cgTpaAtualizar(modo);          // trocar de período troca o TPA
+}
+function cgUsarDataPortuaria(modo){
+  _cgDataAuto[modo]=true;
+  cgDataSincronizar();
+}
+function cgDataSincronizar(){
+  const dia=dataOperacional(), per=getPeriodoAtual(), max=hojeLocal();
+  ['desc','exp'].forEach(modo=>{
+    const d=document.getElementById('cg-'+modo+'-data');
+    const p=document.getElementById('cg-'+modo+'-periodo');
+    if(d) d.max=max;              // o seletor não oferece dia futuro
+    if(_cgDataAuto[modo]){
+      if(d && d.value!==dia) d.value=dia;
+      if(p && p.value!==per) p.value=per;
+    }
+    _cgAvisoData(modo);
+    _cgTpaAtualizar(modo);
+  });
+}
+function _cgDataDivergente(modo){
+  const d=document.getElementById('cg-'+modo+'-data')?.value||'';
+  const p=document.getElementById('cg-'+modo+'-periodo')?.value||'';
+  const dia=dataOperacional(), per=getPeriodoAtual();
+  if((d&&d!==dia)||(p&&p!==per)) return {d,p,dia,per,futuro:d>hojeLocal()};
+  return null;
+}
+function _cgAvisoDataHtml(modo){
+  const dv=_cgDataDivergente(modo);
+  if(!dv) return '';
+  const fmt=s=>s?s.split('-').reverse().join('/'):'—';
+  const cor=dv.futuro?'224,92,26':'240,165,0';
+  const txt=dv.futuro?'#e05c1a':'var(--accent)';
+  return `<div style="background:rgba(${cor},.12);border:1px solid rgba(${cor},.45);border-radius:8px;padding:.6rem .9rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.4rem;">
+    <span style="font-size:12px;font-weight:700;color:${txt};font-family:'JetBrains Mono',monospace;">⚠ ${dv.futuro?'DATA NO FUTURO':'FORA DO DIA PORTUÁRIO DE AGORA'}</span>
+    <span style="font-size:12px;color:var(--muted);">Lançando em <b>${fmt(dv.d)} · ${dv.p||'—'}</b>; agora o dia portuário é <b>${fmt(dv.dia)} · ${dv.per}</b> (o dia vira às 07h, no P1).</span>
+    <button class="btn btn-secondary btn-sm" style="margin-left:auto;font-size:11px;" onclick="cgUsarDataPortuaria('${modo}')">↻ USAR AGORA</button>
+  </div>`;
+}
+function _cgAvisoData(modo){
+  const el=document.getElementById('cg-'+modo+'-aviso-data');
+  if(el) el.innerHTML=_cgAvisoDataHtml(modo);
+}
+
+// ══════════════════════════════════════════════════════════════
+// TPA — referência do período, somente no PORTO
+// ══════════════════════════════════════════════════════════════
+// A referência do TPA é do PERÍODO: o primeiro lançamento do período no PORTO informa,
+// os seguintes herdam, e ao virar o período o campo volta vazio e obrigatório. Pratico
+// não usa TPA. O armazém vem do BANCO DE ITENS (`bulk_items.armazem`) — o campo Praça
+// da descarga é o lugar dentro do armazém, não o armazém.
+// Descarga e expedição têm cada uma o seu TPA (são operações diferentes).
+let _cgTpaManual={desc:false,exp:false}, _cgTpaChave={desc:'',exp:''};
+
+function _cgEhPorto(armazem){ return normArmazem(armazem).includes('PORTO'); }
+function _cgFormTemPorto(modo){
+  return (_cgFormItems[modo]||[]).some(it=>{
+    if(!it.bl||!it.descricao) return false;
+    const item=cgGetItemByBlDesc(it.bl,it.descricao);
+    return !!(item && _cgEhPorto(item.armazem));
+  });
+}
+function _cgRegEhPorto(r){
+  const item=cgGetItemByBlDesc(r.bl,r.descricao);
+  return !!(item && _cgEhPorto(item.armazem));
+}
+function _cgTpaDoPeriodo(modo, data, periodo){
+  const arr=modo==='desc'?cgDescargas:cgExpedicoes;
+  const doPer=(arr||[]).filter(r=>r.data===data && (r.periodo||'')===(periodo||'') && String(r.tpa||'').trim());
+  const porto=doPer.filter(_cgRegEhPorto);
+  const lista=(porto.length?porto:doPer)
+    .sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  return lista.length?String(lista[0].tpa).trim():'';
+}
+function _cgTpaAtualizar(modo){
+  const row =document.getElementById('cg-'+modo+'-tpa-row');
+  const inp =document.getElementById('cg-'+modo+'-tpa');
+  const hint=document.getElementById('cg-'+modo+'-tpa-hint');
+  if(!row||!inp) return;
+  const precisa=_cgFormTemPorto(modo);
+  row.style.display=precisa?'':'none';
+  if(!precisa){ if(hint) hint.innerHTML=''; return; }
+  const data=document.getElementById('cg-'+modo+'-data')?.value||'';
+  const per =document.getElementById('cg-'+modo+'-periodo')?.value||'';
+  const chave=data+'|'+per;
+  if(chave!==_cgTpaChave[modo]){ _cgTpaChave[modo]=chave; _cgTpaManual[modo]=false; }
+  const herdado=_cgTpaDoPeriodo(modo,data,per);
+  if(!_cgTpaManual[modo]) inp.value=herdado;
+  if(hint){
+    const semColuna=_cgTpaColunaOk()===false
+      ? `<br><span style="color:#e05c1a;">⚠ a coluna TPA ainda não existe no banco — rode o <b>tpa.sql</b>; até lá o TPA fica só neste aparelho.</span>`
+      : '';
+    const corpo = !inp.value
+      ? `<span style="color:var(--accent);">⚠ primeiro lançamento do período ${per||'—'} no PORTO — informe o TPA</span>`
+      : (herdado && inp.value===herdado
+          ? `<span style="color:var(--success);">✓ TPA do período ${per||''} — herdado do lançamento anterior</span>`
+          : `<span style="color:var(--accent);">● este TPA passa a valer para o período ${per||''}</span>`);
+    hint.innerHTML=corpo+semColuna;
+  }
+}
+function _cgTpaInput(modo){
+  const inp=document.getElementById('cg-'+modo+'-tpa');
+  if(inp) inp.value=inp.value.toUpperCase();
+  _cgTpaManual[modo]=true;
+  _cgTpaAtualizar(modo);
+}
+
+// A coluna `tpa` precisa existir no Supabase (tpa.sql). Enquanto não existir, o
+// PostgREST recusa o INSERT INTEIRO com 42703 — foi assim que a expedição parou de
+// sincronizar uma vez (ver _cgSanitizeReg). Então: só mando `tpa` quando sei que a
+// coluna existe, e aviso na tela quando não existe.
+let _cgTpaCol={bulk_descargas:null, bulk_expedicoes:null};
+try{ const _c=JSON.parse(localStorage.getItem('sp_cg_tpa_col')||'null'); if(_c) _cgTpaCol={..._cgTpaCol,..._c}; }catch(e){}
+function _cgTpaColunaOk(){
+  const a=_cgTpaCol.bulk_descargas, b=_cgTpaCol.bulk_expedicoes;
+  if(a===false||b===false) return false;
+  if(a===true&&b===true)   return true;
+  return null;
+}
+async function _cgChecarColunaTpa(){
+  if(!SUPA_URL||!SUPA_KEY) return;
+  for(const tbl of ['bulk_descargas','bulk_expedicoes']){
+    if(_cgTpaCol[tbl]===true) continue;
+    try{ await supa(tbl+'?select=tpa&limit=1'); _cgTpaCol[tbl]=true; }
+    catch(e){ if(/tpa|42703/i.test(e.message||'')) _cgTpaCol[tbl]=false; }
+  }
+  try{ localStorage.setItem('sp_cg_tpa_col',JSON.stringify(_cgTpaCol)); }catch(e){}
+  _cgTpaAtualizar('desc'); _cgTpaAtualizar('exp');
+}
+
 function cgAutoFillPeriodo(){
   const h=new Date().getHours();
   const p=h>=7&&h<13?'07x13':h>=13&&h<19?'13x19':h>=19?'19x01':'01x07';
@@ -18575,11 +18888,13 @@ function _cgItemBlChange(modo,idx,val){
   }
   const qtdEl=document.getElementById(`cg-${modo}-qtd-${idx}`); if(qtdEl) qtdEl.value='';
   _cgUpdateItemSaldo(modo,idx);
+  _cgTpaAtualizar(modo);          // o armazém (PORTO ou não) vem do item escolhido
 }
 
 function _cgItemDescChange(modo,idx,val){
   if(_cgFormItems[modo][idx]) _cgFormItems[modo][idx].descricao=val;
   _cgUpdateItemSaldo(modo,idx);
+  _cgTpaAtualizar(modo);
 }
 
 function _cgItemQtdChange(modo,idx,val){
@@ -18626,6 +18941,7 @@ function cgRenderItems(modo){
   }
   container.innerHTML=items.map((it,i)=>`<div id="cg-${modo}-row-${i}" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:.75rem 1rem;margin-bottom:.5rem;">${_cgItemRowInner(modo,i,it)}</div>`).join('');
   items.forEach((_,i)=>{ if(_cgFormItems[modo][i].bl&&_cgFormItems[modo][i].descricao) _cgUpdateItemSaldo(modo,i); });
+  _cgTpaAtualizar(modo);
 }
 
 function cgRevisar(modo){
@@ -18650,14 +18966,38 @@ function cgRevisar(modo){
     const saldo=modo==='desc'?cgSaldoDescarga(item):cgSaldoArmazem(item);
     if(qtd>saldo){showToast(`⚠ Item ${i+1}: quantidade (${qtd}) excede saldo (${saldo} ${item.unidade||'UN'}).`,'#e05c1a','#fff');return;}
   }
+  // Dia portuário primeiro: data futura não entra de jeito nenhum. (Esta checagem
+  // vem antes do TPA porque trocar a data zera o campo TPA do período novo — e a
+  // mensagem que o usuário precisa ler é a da data, não a do TPA.)
+  if(data>hojeLocal()){
+    showToast('⚠ Data no futuro: o lançamento não pode passar de '+hojeLocal().split('-').reverse().join('/')+'.','#e05c1a','#fff');
+    return;
+  }
+  // TPA: obrigatório quando há item do PORTO (Pratico não usa)
+  const tpaForm=(document.getElementById(`cg-${modo}-tpa`)?.value||'').trim();
+  if(_cgFormTemPorto(modo) && !tpaForm){
+    showToast('⚠ Informe a referência do TPA — obrigatória para o PORTO.','#e05c1a','#fff');
+    document.getElementById(`cg-${modo}-tpa`)?.focus();
+    return;
+  }
+  const dv=_cgDataDivergente(modo);
+  if(dv){
+    const f=s=>s?s.split('-').reverse().join('/'):'—';
+    const ok=confirm('Atenção: a data/período deste lançamento não é o dia portuário de agora.\n\n'
+      +'Você está lançando em: '+f(dv.d)+'  ·  '+(dv.p||'sem período')+'\n'
+      +'Dia portuário de agora: '+f(dv.dia)+'  ·  '+dv.per+'\n\n'
+      +'(O dia portuário vira às 07h, no P1.)\n\nRegistrar assim mesmo?');
+    if(!ok) return;
+  }
   const dataFmt=data.split('-').reverse().join('/');
   document.getElementById('cg-confirm-modal-title').textContent=modo==='desc'?'📥 CONFIRMAR DESCARGA':'📤 CONFIRMAR EXPEDIÇÃO';
   const infoCols=[['DATA',dataFmt],['PERÍODO',periodo||'—'],['VEÍCULO',veiculo||'—'],['MOTORISTA',motorista||'—']];
   if(modo==='desc') infoCols.push(['ARMAZÉM',armazem||'—']);
+  if(tpaForm) infoCols.push(['TPA',tpaForm]);
   if(obs) infoCols.push(['OBS',obs]);
   const infoHtml=`<div style="background:var(--surface2);border-radius:10px;padding:1rem;margin-bottom:1rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:.75rem;">${infoCols.map(([k,v])=>`<div><span style="font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:.2rem;">${k}</span><strong style="font-size:13px;">${v}</strong></div>`).join('')}</div>`;
   const tbody=items.map((it,i)=>{const item=cgGetItemByBlDesc(it.bl,it.descricao);return `<tr style="${i%2===0?'background:var(--surface2)':''}"><td style="padding:.4rem .75rem;font-weight:700;font-family:'JetBrains Mono',monospace;font-size:12px;">${it.bl}</td><td style="padding:.4rem .75rem;color:#f97316;font-weight:700;font-size:12px;">${item?.produto||'—'}</td><td style="padding:.4rem .75rem;font-size:12px;">${it.descricao}</td><td style="padding:.4rem .75rem;text-align:right;font-weight:700;font-size:12px;">${parseFloat(it.qtd)} ${item?.unidade||'UN'}</td></tr>`;}).join('');
-  document.getElementById('cg-confirm-modal-body').innerHTML=infoHtml+`<div style="overflow-x:auto;border:1px solid var(--border);border-radius:8px;margin-bottom:1rem;"><table style="width:100%;border-collapse:collapse;"><thead><tr>${['BL','PRODUTO','DESCRIÇÃO','QTD'].map(h=>`<th style="padding:.5rem .75rem;background:var(--bg);font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);border-bottom:1px solid var(--border);text-align:left;white-space:nowrap;">${h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div><div style="padding:.5rem .75rem;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.2);border-radius:6px;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--success);">✓ ${items.length} item(s) serão registrados</div>`;
+  document.getElementById('cg-confirm-modal-body').innerHTML=_cgAvisoDataHtml(modo)+infoHtml+`<div style="overflow-x:auto;border:1px solid var(--border);border-radius:8px;margin-bottom:1rem;"><table style="width:100%;border-collapse:collapse;"><thead><tr>${['BL','PRODUTO','DESCRIÇÃO','QTD'].map(h=>`<th style="padding:.5rem .75rem;background:var(--bg);font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);border-bottom:1px solid var(--border);text-align:left;white-space:nowrap;">${h}</th>`).join('')}</tr></thead><tbody>${tbody}</tbody></table></div><div style="padding:.5rem .75rem;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.2);border-radius:6px;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--success);">✓ ${items.length} item(s) serão registrados</div>`;
   document.getElementById('btn-cg-confirmar').setAttribute('data-modo',modo);
   document.getElementById('modal-cg-confirm').classList.add('open');
 }
@@ -18671,6 +19011,7 @@ async function cgConfirmar(){
   const armazem=modo==='desc'?(document.getElementById('cg-desc-armazem')?.value||'').trim():'';
   const destino=modo==='exp'?(document.getElementById('cg-exp-destino')?.value||'').trim():'';
   const obs=(document.getElementById(`cg-${modo}-obs`)?.value||'').trim();
+  const tpa=(document.getElementById(`cg-${modo}-tpa`)?.value||'').trim().toUpperCase();
   closeModal('modal-cg-confirm');
   const regs=[];
   for(const it of _cgFormItems[modo]){
@@ -18679,7 +19020,7 @@ async function cgConfirmar(){
     if(!item||!qtd) continue;
     const pesoUnit=item.peso&&item.qtd_total?item.peso/item.qtd_total:0;
     const peso_kg=pesoUnit?Math.round(pesoUnit*qtd):0;
-    const reg={id:crypto.randomUUID(),bl:it.bl,descricao:it.descricao,quantidade:qtd,peso_kg,data,periodo,veiculo,motorista,
+    const reg={id:crypto.randomUUID(),bl:it.bl,descricao:it.descricao,quantidade:qtd,peso_kg,data,periodo,veiculo,motorista,tpa,
       armazem:modo==='desc'?armazemLabel(armazem):'',destino:modo==='exp'?armazemLabel(destino):'',obs,
       navio:item.navio||'',cliente:item.cliente||'',produto:item.produto||'',unidade:item.unidade||'UN',
       created_at:new Date().toISOString(),created_by:session?.nome||''};
@@ -18705,6 +19046,8 @@ async function cgConfirmar(){
   ['veiculo','motorista','obs'].forEach(f=>{const el=document.getElementById(`cg-${modo}-${f}`);if(el)el.value='';});
   if(modo==='desc'){const el=document.getElementById('cg-desc-armazem');if(el)el.value='';}
   if(modo==='exp'){const el=document.getElementById('cg-exp-destino');if(el)el.value='';}
+  // o TPA fica no campo: ele vale para o período inteiro (e volta a ser herdado)
+  _cgTpaManual[modo]=false; _cgTpaAtualizar(modo);
   if(modo==='desc') renderCgDescHoje(); else renderCgExpHoje();
   renderCgBanco(); updateCgStats(); cgPopulateBLSelects();
   showToast(`✓ ${total} item(s) registrado(s) com sucesso!`,'#22c55e','#000');
@@ -20205,6 +20548,22 @@ alter table users add column if not exists email text;
             </select>
           </div>
           <div>
+            <label style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:4px;">Armazém</label>
+            <select id="cg-f-armazem" onchange="renderCgBanco()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.55rem .8rem;border-radius:6px;font-size:13px;outline:none;">
+              <option value="">Todos</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:4px;">Descrição</label>
+            <input type="text" id="cg-f-descricao" placeholder="Filtrar…" oninput="renderCgBanco()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.55rem .8rem;border-radius:6px;font-size:13px;outline:none;">
+          </div>
+          <div>
+            <label style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:4px;">Unidade</label>
+            <select id="cg-f-unidade" onchange="renderCgBanco()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.55rem .8rem;border-radius:6px;font-size:13px;outline:none;">
+              <option value="">Todas</option>
+            </select>
+          </div>
+          <div>
             <label style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;text-transform:uppercase;display:block;margin-bottom:4px;">Status</label>
             <select id="cg-f-status" onchange="renderCgBanco()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.55rem .8rem;border-radius:6px;font-size:13px;outline:none;">
               <option value="">Todos</option>
@@ -20213,7 +20572,11 @@ alter table users add column if not exists email text;
               <option value="completo">Completo</option>
             </select>
           </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button class="btn btn-secondary btn-sm" style="width:100%;" onclick="cgLimparFiltrosBanco()">✕ LIMPAR FILTROS</button>
+          </div>
         </div>
+        <div id="cg-banco-filtro-resumo" style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:.5px;margin:-.4rem 0 .9rem;"></div>
         <div id="cg-banco-list"><div class="empty-state"><span class="empty-icon">📦</span>Nenhum item cadastrado ainda.</div></div>
       </div>
     </div>
@@ -20226,11 +20589,11 @@ alter table users add column if not exists email text;
         <div class="cg-form-grid" style="margin-bottom:1.2rem;">
           <div class="form-group">
             <label>Data *</label>
-            <input type="date" id="cg-desc-data" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
+            <input type="date" id="cg-desc-data" onchange="_cgDataTocada('desc')" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
           </div>
           <div class="form-group">
             <label>Período</label>
-            <select id="cg-desc-periodo" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
+            <select id="cg-desc-periodo" onchange="_cgDataTocada('desc')" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
               <option value="">—</option><option>07x13</option><option>13x19</option><option>19x01</option><option>01x07</option>
             </select>
           </div>
@@ -20246,6 +20609,12 @@ alter table users add column if not exists email text;
             <label>Praça</label>
             <input type="text" id="cg-desc-armazem" placeholder="ex: CD-01" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
           </div>
+          <div class="form-group" id="cg-desc-tpa-row" style="display:none;">
+            <label>TPA (PORTO) *</label>
+            <input type="text" id="cg-desc-tpa" placeholder="referência do TPA" oninput="_cgTpaInput('desc')" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;font-family:'JetBrains Mono',monospace;letter-spacing:1px;">
+            <div id="cg-desc-tpa-hint" style="font-size:11px;font-family:'JetBrains Mono',monospace;margin-top:4px;line-height:1.5;"></div>
+          </div>
+          <div id="cg-desc-aviso-data" style="grid-column:1/-1;"></div>
           <div class="form-group" style="grid-column:1/-1;">
             <label>Observação</label>
             <input type="text" id="cg-desc-obs" placeholder="Observação opcional" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
@@ -20277,11 +20646,11 @@ alter table users add column if not exists email text;
         <div class="cg-form-grid" style="margin-bottom:1.2rem;">
           <div class="form-group">
             <label>Data *</label>
-            <input type="date" id="cg-exp-data" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
+            <input type="date" id="cg-exp-data" onchange="_cgDataTocada('exp')" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
           </div>
           <div class="form-group">
             <label>Período</label>
-            <select id="cg-exp-periodo" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
+            <select id="cg-exp-periodo" onchange="_cgDataTocada('exp')" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
               <option value="">—</option><option>07x13</option><option>13x19</option><option>19x01</option><option>01x07</option>
             </select>
           </div>
@@ -20297,6 +20666,12 @@ alter table users add column if not exists email text;
             <label>Destino</label>
             <input type="text" id="cg-exp-destino" placeholder="ex: CD do Cliente" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
           </div>
+          <div class="form-group" id="cg-exp-tpa-row" style="display:none;">
+            <label>TPA (PORTO) *</label>
+            <input type="text" id="cg-exp-tpa" placeholder="referência do TPA" oninput="_cgTpaInput('exp')" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;font-family:'JetBrains Mono',monospace;letter-spacing:1px;">
+            <div id="cg-exp-tpa-hint" style="font-size:11px;font-family:'JetBrains Mono',monospace;margin-top:4px;line-height:1.5;"></div>
+          </div>
+          <div id="cg-exp-aviso-data" style="grid-column:1/-1;"></div>
           <div class="form-group" style="grid-column:1/-1;">
             <label>Observação</label>
             <input type="text" id="cg-exp-obs" placeholder="Observação opcional" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
@@ -20600,6 +20975,10 @@ a</label>
         <div class="form-group" id="cg-edit-destino-row">
           <label>Destino</label>
           <input type="text" id="cg-edit-destino" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
+        </div>
+        <div class="form-group">
+          <label>TPA</label>
+          <input type="text" id="cg-edit-tpa" placeholder="referência do TPA (PORTO)" oninput="this.value=this.value.toUpperCase()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;font-family:'JetBrains Mono',monospace;letter-spacing:1px;">
         </div>
         <div class="form-group" style="grid-column:1/-1;">
           <label>Observa
