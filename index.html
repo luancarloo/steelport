@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.32 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.35 · Acesso restrito</div>
   </div>
 </div>
 
@@ -17507,6 +17507,33 @@ function showCgTab(tab){
   if(tab==='ticketsporto'){ tpSetPeriodoPadrao(); renderTicketsPorto(); }
 }
 
+// VIAGENS do período (dia portuário + turno atual). Mesma conta do relatório de
+// Viagens, para os dois números nunca divergirem: uma viagem = um caminhão carregado
+// (mesmo veículo, dia, período e motorista, com os itens lançados em sequência; um
+// intervalo maior que 10 min começa outra viagem), e descarga e expedição contam
+// separado. Caminhão sem placa continua aparecendo — agrupa como "(SEM PLACA)".
+function _cgViagensPeriodo(data, periodo, usuario){
+  if(typeof _viagAgrupar!=='function') return [];
+  const norm=(r,mov)=>({
+    mov, origem:'Carga Geral',
+    veiculo:(r.veiculo||'').trim().toUpperCase(),
+    motorista:(r.motorista||'').trim(),
+    data:r.data||'', periodo:r.periodo||'',
+    navio:r.navio||'', cliente:r.cliente||'', bl:r.bl||'', produto:r.produto||'', destino:'',
+    volumes:parseFloat(r.quantidade)||0, peso:parseFloat(r.peso_kg)||0,
+    ts:new Date(r.created_at||r.data||0).getTime()||0
+  });
+  // só as viagens de quem está lançando (igual aos cartões de peso ao lado):
+  // cada conferente vê o que ELE fez no turno, não o total da operação.
+  const doPeriodo=r=>r.data===data && (r.periodo||'')===(periodo||'')
+                     && (!usuario || r.created_by===usuario);
+  const regs=[
+    ...(cgDescargas||[]).filter(doPeriodo).map(r=>norm(r,'DESCARGA')),
+    ...(cgExpedicoes||[]).filter(doPeriodo).map(r=>norm(r,'EXPEDIÇÃO'))
+  ];
+  return regs.length ? _viagAgrupar(regs, 10) : [];
+}
+
 function updateCgStats(){
   const hoje=dataOperacional();
   const turnoAtual=getPeriodoAtual();   // era uma cópia da regra de turno, que podia divergir
@@ -17525,7 +17552,10 @@ function updateCgStats(){
   const pesoDesc=cgDescargas.filter(r=>r.data===hoje&&r.periodo===turnoAtual&&(!usuario||r.created_by===usuario)).reduce((a,r)=>a+(parseFloat(r.peso_kg)||0),0);
   const pesoExp =cgExpedicoes.filter(r=>r.data===hoje&&r.periodo===turnoAtual&&(!usuario||r.created_by===usuario)).reduce((a,r)=>a+(parseFloat(r.peso_kg)||0),0);
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
-  set('cg-stat-itens',cgItems.length);
+  const viagens=_cgViagensPeriodo(hoje,turnoAtual,usuario);
+  const vDesc=viagens.filter(v=>v.mov==='DESCARGA').length, vExp=viagens.length-vDesc;
+  set('cg-stat-viagens',viagens.length);
+  set('cg-stat-viagens-sub',turnoAtual+' · '+(usuario||'todos')+' · '+vDesc+' desc + '+vExp+' exp');
   set('cg-stat-pend',fmtTon(pesoPendente));
   set('cg-stat-pend-sub',pendentes+(pendentes===1?' item com saldo':' itens com saldo'));
   set('cg-stat-desc-hoje',fmtTon(pesoDesc));
@@ -18787,9 +18817,15 @@ function _cgRegEhPorto(r){
   const item=cgGetItemByBlDesc(r.bl,r.descricao);
   return !!(item && _cgEhPorto(item.armazem));
 }
+// O TPA é do USUÁRIO dentro do período: cada conferente trabalha com uma equipe e
+// informa o TPA dela. Então só herda o que ELE mesmo lançou naquele dia+período —
+// o TPA do colega no mesmo turno não entra no campo dele.
 function _cgTpaDoPeriodo(modo, data, periodo){
   const arr=modo==='desc'?cgDescargas:cgExpedicoes;
-  const doPer=(arr||[]).filter(r=>r.data===data && (r.periodo||'')===(periodo||'') && String(r.tpa||'').trim());
+  const usuario=session?.nome||'';
+  const doPer=(arr||[]).filter(r=>r.data===data && (r.periodo||'')===(periodo||'')
+                                 && (!usuario || r.created_by===usuario)
+                                 && String(r.tpa||'').trim());
   const porto=doPer.filter(_cgRegEhPorto);
   const lista=(porto.length?porto:doPer)
     .sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
@@ -18813,11 +18849,12 @@ function _cgTpaAtualizar(modo){
     const semColuna=_cgTpaColunaOk()===false
       ? `<br><span style="color:#e05c1a;">⚠ a coluna TPA ainda não existe no banco — rode o <b>tpa.sql</b>; até lá o TPA fica só neste aparelho.</span>`
       : '';
+    const quem=session?.nome||'';
     const corpo = !inp.value
-      ? `<span style="color:var(--accent);">⚠ primeiro lançamento do período ${per||'—'} no PORTO — informe o TPA</span>`
+      ? `<span style="color:var(--accent);">⚠ seu primeiro lançamento do período ${per||'—'} no PORTO — informe o TPA da sua equipe</span>`
       : (herdado && inp.value===herdado
-          ? `<span style="color:var(--success);">✓ TPA do período ${per||''} — herdado do lançamento anterior</span>`
-          : `<span style="color:var(--accent);">● este TPA passa a valer para o período ${per||''}</span>`);
+          ? `<span style="color:var(--success);">✓ TPA do período ${per||''}${quem?' · '+_esc(quem):''} — herdado do seu lançamento anterior</span>`
+          : `<span style="color:var(--accent);">● este TPA passa a valer para os seus lançamentos do período ${per||''}</span>`);
     hint.innerHTML=corpo+semColuna;
   }
 }
@@ -20486,7 +20523,7 @@ alter table users add column if not exists email text;
 
     <!-- STAT CARDS -->
     <div class="rpt-summary-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:1.5rem;">
-      <div class="rpt-summary-card"><div class="rpt-sum-label">ITENS CADASTRADOS</div><div class="rpt-sum-value" id="cg-stat-itens">0</div><div class="rpt-sum-unit">BL × descrição</div></div>
+      <div class="rpt-summary-card"><div class="rpt-sum-label">VIAGENS NO PERÍODO</div><div class="rpt-sum-value" style="color:var(--accent);" id="cg-stat-viagens">0</div><div class="rpt-sum-unit" id="cg-stat-viagens-sub">—</div></div>
       <div class="rpt-summary-card"><div class="rpt-sum-label">SALDO PENDENTE</div><div class="rpt-sum-value" style="color:#f97316;" id="cg-stat-pend">0 t</div><div class="rpt-sum-unit" id="cg-stat-pend-sub">a descarregar</div></div>
       <div class="rpt-summary-card"><div class="rpt-sum-label">DESCARGAS HOJE</div><div class="rpt-sum-value" style="color:var(--info);" id="cg-stat-desc-hoje">0</div><div class="rpt-sum-unit">registros</div></div>
       <div class="rpt-summary-card"><div class="rpt-sum-label">EXPEDIÇÕES HOJE</div><div class="rpt-sum-value" style="color:var(--exp);" id="cg-stat-exp-hoje">0</div><div class="rpt-sum-unit">registros</div></div>
