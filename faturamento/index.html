@@ -143,6 +143,7 @@ dialog::backdrop{background:rgba(5,15,25,.45)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 body{margin:0}
+[hidden]{display:none!important}
 #login{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
 #login .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:24px;width:min(380px,100%);display:grid;gap:14px}
 #login .card .brand{justify-content:center}
@@ -161,6 +162,13 @@ body{margin:0}
     <button class="btn pri" type="submit" id="lg-entrar">Entrar</button>
     <div class="row" style="justify-content:space-between"><button class="linkbtn" type="button" id="lg-criar">Criar acesso</button><button class="linkbtn" type="button" id="lg-esqueci">Esqueci a senha</button></div>
     <div class="msg" id="lg-msg" role="status"></div>
+  </form>
+  <form class="card" id="ns-form" hidden>
+    <div class="brand"><b>4SIDES</b><span>nova senha</span></div>
+    <div class="fld"><label for="ns-senha">Nova senha</label><input type="password" id="ns-senha" autocomplete="new-password" required minlength="6"></div>
+    <div class="fld"><label for="ns-senha2">Repita a nova senha</label><input type="password" id="ns-senha2" autocomplete="new-password" required minlength="6"></div>
+    <button class="btn pri" type="submit" id="ns-ok">Salvar nova senha</button>
+    <div class="msg" id="ns-msg" role="status"></div>
   </form>
 </div>
 <div id="shell" hidden>
@@ -441,6 +449,10 @@ let db = null, canWrite = true;
 /* ---------- Supabase (mesmo projeto do Steel Port; tabelas fat_*) ---------- */
 const SUPA_URL = "https://vvkhjadutrmjjprsoooy.supabase.co";
 const SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2a2hqYWR1dHJtampwcnNvb295Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM5NTYzODAsImV4cCI6MjA4OTUzMjM4MH0.Pqd28EuifwCx41IC2XaWWqwC26c_IbbtzfvjyKsNFYw";
+// Lê o retorno dos links de e-mail (confirmação / redefinição) antes que o Supabase limpe a URL
+const RETORNO = (() => { const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
+  const g = k => h.get(k) || q.get(k);
+  return {tipo:g("type"), erro:g("error_code") || g("error"), erroDesc:g("error_description")}; })();
 const sb = window.supabase ? window.supabase.createClient(SUPA_URL, SUPA_KEY, {auth:{persistSession:true, autoRefreshToken:true, storageKey:"fat-auth"}}) : null;
 const ME = {user:null, papel:null, nome:""};
 const isAdmin = () => ME.papel === "admin";
@@ -553,13 +565,32 @@ let iniciado = false, canal = null;
 async function boot(){
   if (!sb){ $("#loading").textContent = "Não foi possível carregar a conexão com o banco de dados. Verifique a internet e recarregue."; return; }
   sb.auth.onAuthStateChange(async (ev, session) => {
-    if (ev === "PASSWORD_RECOVERY"){ const nova = prompt("Digite a nova senha (mínimo 6 caracteres):"); if (nova && nova.length >= 6){ const {error} = await sb.auth.updateUser({password:nova}); alert(error ? error.message : "Senha alterada."); } }
+    if (ev === "PASSWORD_RECOVERY"){ mostraNovaSenha(); return; }
+    if (emRecuperacao) return;
     if (session && !iniciado) entrar(session.user);
     if (!session && iniciado) location.reload();
   });
   const {data:{session}} = await sb.auth.getSession();
+  if (RETORNO.tipo === "recovery" && session){ mostraNovaSenha(); return; }
+  if (RETORNO.erro){ history.replaceState(null, "", location.pathname);
+    const exp = /expired|otp/i.test(RETORNO.erro + " " + (RETORNO.erroDesc || ""));
+    mostraLogin(exp ? "Esse link expirou ou já foi usado. Digite o seu e-mail e peça um novo (Esqueci a senha). Use sempre o link do e-mail mais recente." : "O link do e-mail não funcionou: " + (RETORNO.erroDesc || RETORNO.erro), "bad"); return; }
+  if (RETORNO.tipo === "signup" && session){ history.replaceState(null, "", location.pathname); lgMsg("E-mail confirmado.", "good"); }
   if (session) entrar(session.user); else mostraLogin();
 }
+let emRecuperacao = false;
+function mostraNovaSenha(){ emRecuperacao = true; history.replaceState(null, "", location.pathname);
+  $("#shell").hidden = true; $("#login").hidden = false; $("#lg-form").hidden = true; $("#ns-form").hidden = false; $("#ns-senha").focus(); }
+$("#ns-form").addEventListener("submit", async e => { e.preventDefault();
+  const a = $("#ns-senha").value, b = $("#ns-senha2").value, m = $("#ns-msg");
+  if (a.length < 6 || a !== b){ m.textContent = a !== b ? "As duas senhas não são iguais." : "Use pelo menos 6 caracteres."; m.className = "msg bad"; return; }
+  $("#ns-ok").disabled = true; m.textContent = "Salvando…"; m.className = "msg";
+  const {data, error} = await sb.auth.updateUser({password:a});
+  $("#ns-ok").disabled = false;
+  if (error){ m.textContent = /different|same/i.test(error.message) ? "A nova senha precisa ser diferente da anterior." : error.message; m.className = "msg bad"; return; }
+  emRecuperacao = false; $("#ns-form").hidden = true; $("#lg-form").hidden = false; lgMsg("Senha alterada.", "good");
+  entrar(data.user);
+});
 async function entrar(user){
   if (iniciado) return; iniciado = true;
   ME.user = user;
