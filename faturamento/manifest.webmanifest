@@ -1,0 +1,14 @@
+{
+  "name": "4Sides Faturamento",
+  "short_name": "Faturamento",
+  "description": "Serviços, pagamentos de sexta, navios, caixa e NFS-e da 4Sides.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f7",
+  "theme_color": "#0b6787",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,1359 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>4Sides Faturamento</title>
+<meta name="theme-color" content="#0b6787">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: barra superior com abas; cada aba é uma mesa de trabalho com resumo em cima e tabela embaixo */
+:root{
+  --bg:#f3f5f7; --surface:#ffffff; --surface-2:#eaeff3; --ink:#13212d; --muted:#5a6b7b; --line:#d6dee5;
+  --accent:#0b6787; --accent-ink:#ffffff; --accent-soft:#dff0f6;
+  --good:#1d7549; --good-soft:#e1f2e8; --warn:#9c5c08; --warn-soft:#fbefd9; --bad:#b0352b; --bad-soft:#f9e5e2;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-head:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+  --r:8px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e151c; --surface:#151f29; --surface-2:#1b2732; --ink:#e3eaf0; --muted:#92a2b1; --line:#283744;
+  --accent:#55b4d4; --accent-ink:#04202a; --accent-soft:#143442;
+  --good:#5ec490; --good-soft:#132e20; --warn:#e2a64c; --warn-soft:#33260f; --bad:#ef7d72; --bad-soft:#3a1916; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e151c; --surface:#151f29; --surface-2:#1b2732; --ink:#e3eaf0; --muted:#92a2b1; --line:#283744;
+  --accent:#55b4d4; --accent-ink:#04202a; --accent-soft:#143442;
+  --good:#5ec490; --good-soft:#132e20; --warn:#e2a64c; --warn-soft:#33260f; --bad:#ef7d72; --bad-soft:#3a1916; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.45}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+h1,h2,h3{font-family:var(--font-head);text-wrap:balance;margin:0;letter-spacing:.01em}
+h2{font-size:22px;font-weight:600}
+h3{font-size:16px;font-weight:600}
+.num,td.n,th.n{font-variant-numeric:tabular-nums}
+td.n,th.n{text-align:right;white-space:nowrap}
+.mono{font-family:var(--font-mono);font-size:12px}
+.muted{color:var(--muted)}
+.lbl{font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.top-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:20px;padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));flex-wrap:wrap}
+.brand{display:flex;align-items:baseline;gap:8px}
+.brand b{font-family:var(--font-head);font-size:20px;font-weight:700;letter-spacing:.02em}
+.brand span{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+nav.tabs{display:flex;gap:2px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none}
+nav.tabs a{padding:8px 12px;border-radius:6px;color:var(--muted);text-decoration:none;font-weight:500;white-space:nowrap}
+nav.tabs a:hover{background:var(--surface-2);color:var(--ink)}
+nav.tabs a[aria-current="page"]{background:var(--accent-soft);color:var(--accent)}
+.sync{font-family:var(--font-mono);font-size:11px;color:var(--muted);white-space:nowrap}
+.sync::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-right:6px;vertical-align:1px}
+.sync.ok::before{background:var(--good)}
+.sync.err::before{background:var(--bad)}
+
+main{max-width:1240px;margin:0 auto;padding-block:20px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:18px}
+section.view{display:grid;gap:18px}
+.vhead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.vhead p{margin:4px 0 0;color:var(--muted);max-width:70ch}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+.panel > h3{margin-bottom:12px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:grid;gap:4px}
+.kpi .v{font-family:var(--font-head);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .s{font-size:12px;color:var(--muted)}
+
+.friday{background:var(--accent);color:var(--accent-ink);border-radius:var(--r);padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.friday .lbl{color:inherit;opacity:.8}
+.friday .big{font-family:var(--font-head);font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.friday .btn{background:var(--accent-ink);color:var(--accent);border-color:transparent}
+
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+table{border-collapse:collapse;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:500;background:var(--surface-2);position:sticky;top:0;white-space:nowrap}
+tbody tr:hover{background:var(--surface-2)}
+tfoot td{font-weight:600;background:var(--surface-2);border-bottom:0}
+tr.clickable{cursor:pointer}
+td.act{white-space:nowrap;text-align:right}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.chip.good{background:var(--good-soft);color:var(--good)}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.info{background:var(--accent-soft);color:var(--accent)}
+.chip.mute{background:var(--surface-2);color:var(--muted)}
+
+.btn{font:inherit;font-weight:500;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 12px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.pri:hover{filter:brightness(1.08);color:var(--accent-ink)}
+.btn.sm{padding:3px 8px;font-size:12px}
+.btn.danger{color:var(--bad)}
+.btn.danger.armed{background:var(--bad);color:#fff;border-color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,nav.tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 12px;align-items:end}
+.fld{display:grid;gap:4px;min-width:0}
+.fld.wide{grid-column:1/-1}
+.fld label{font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:100%;min-width:0}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.people{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px;background:var(--surface);min-height:36px}
+.people input{border:0;flex:1;min-width:120px;padding:4px}
+.people input:focus-visible{outline:none}
+.pchip{background:var(--accent-soft);color:var(--accent);border-radius:4px;padding:2px 4px 2px 8px;display:inline-flex;gap:4px;align-items:center;font-weight:500}
+.pchip button{border:0;background:none;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 4px}
+.hint{font-size:12px;color:var(--muted)}
+
+.person{border-bottom:1px solid var(--line)}
+.person:last-child{border-bottom:0}
+.person summary{display:grid;grid-template-columns:24px 1fr auto auto;gap:10px;align-items:center;padding:10px 12px;cursor:pointer;list-style:none}
+.person summary::-webkit-details-marker{display:none}
+.person summary .tot{font-family:var(--font-head);font-weight:600;font-size:17px;font-variant-numeric:tabular-nums}
+.person .det{padding:0 12px 12px 46px}
+.person .det table td,.person .det table th{padding:4px 8px;font-size:13px}
+
+.bars text{fill:var(--muted);font-family:var(--font-mono);font-size:10px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:0;width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 40px)}
+dialog::backdrop{background:rgba(5,15,25,.45)}
+.dlg-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:1}
+.dlg-b{padding:16px;display:grid;gap:16px}
+
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-weight:500;z-index:50;max-width:calc(100vw - 32px)}
+.loading{padding:40px;text-align:center;color:var(--muted)}
+.ro-note{background:var(--warn-soft);color:var(--warn);padding:8px 12px;border-radius:6px}
+@media (max-width:640px){
+  .friday .big{font-size:28px}
+  .person .det{padding-left:12px}
+  .person summary{grid-template-columns:24px 1fr auto}
+  .person summary .cnt{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+body{margin:0}
+#login{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+#login .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:24px;width:min(380px,100%);display:grid;gap:14px}
+#login .card .brand{justify-content:center}
+#login .msg{font-size:13px;min-height:18px}
+#login .msg.bad{color:var(--bad)} #login .msg.good{color:var(--good)}
+.who{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap}
+.linkbtn{border:0;background:none;color:var(--accent);cursor:pointer;font:inherit;padding:0;text-decoration:underline}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <form class="card" id="lg-form" autocomplete="on">
+    <div class="brand"><b>4SIDES</b><span>faturamento</span></div>
+    <div class="fld"><label for="lg-email">E-mail</label><input type="email" id="lg-email" autocomplete="username" required></div>
+    <div class="fld"><label for="lg-senha">Senha</label><input type="password" id="lg-senha" autocomplete="current-password" required minlength="6"></div>
+    <button class="btn pri" type="submit" id="lg-entrar">Entrar</button>
+    <div class="row" style="justify-content:space-between"><button class="linkbtn" type="button" id="lg-criar">Criar acesso</button><button class="linkbtn" type="button" id="lg-esqueci">Esqueci a senha</button></div>
+    <div class="msg" id="lg-msg" role="status"></div>
+  </form>
+</div>
+<div id="shell" hidden>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand"><b>4SIDES</b><span>operações portuárias</span></div>
+    <nav class="tabs" id="tabs">
+      <a href="#painel">Painel</a>
+      <a href="#servicos">Serviços</a>
+      <a href="#pagamentos">Pagamentos de sexta</a>
+      <a href="#navios">Navios e faturas</a>
+      <a href="#caixa">Caixa</a>
+      <a href="#cadastros">Cadastros</a>
+    </nav>
+    <span class="sync" id="sync">conectando</span>
+    <span class="who"><span id="who-nome"></span><button class="linkbtn" type="button" id="who-sair">Sair</button></span>
+  </div>
+</header>
+
+<main id="app">
+  <div class="loading" id="loading">Carregando serviços, pagamentos e faturas…</div>
+
+  <!-- PAINEL -->
+  <section class="view" id="v-painel" hidden>
+    <div class="friday" id="p-friday"></div>
+    <div class="kpis" id="p-kpis"></div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>Faturado e custo de mão de obra por mês</h3>
+        <div class="legend"><span><i style="background:var(--accent)"></i>Serviços (valor cobrado)</span><span><i style="background:var(--warn)"></i>Custo MO</span></div>
+        <div id="p-chart"></div>
+      </div>
+      <div class="panel">
+        <h3>Navios com pendência</h3>
+        <div id="p-navios"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SERVIÇOS -->
+  <section class="view" id="v-servicos" hidden>
+    <div class="vhead">
+      <div><h2>Serviços prestados</h2><p>Cada linha é uma diária de um prestador. O valor cobrado e o custo saem da tabela de preços pela função, período e tipo de dia.</p></div>
+    </div>
+    <div class="panel">
+      <h3 id="s-form-title">Novo lançamento</h3>
+      <form class="f" id="s-form" autocomplete="off">
+        <div class="fld"><label for="s-data">Data</label><input type="date" id="s-data" required></div>
+        <div class="fld"><label for="s-navio">Navio</label><input id="s-navio" list="dl-navios" required></div>
+        <div class="fld"><label for="s-terminal">Terminal</label><input id="s-terminal" list="dl-terminais"></div>
+        <div class="fld"><label for="s-req">Requisitante</label><input id="s-req" list="dl-req"></div>
+        <div class="fld"><label for="s-funcao">Função</label><select id="s-funcao"><option>OPERADOR</option><option>CONFERENTE</option><option>AUXILIAR</option></select></div>
+        <div class="fld"><label for="s-periodo">Período</label><select id="s-periodo"><option>07x19</option><option>19x07</option><option>07x13</option><option>13x19</option><option>19x01</option><option>01x07</option><option>07x01</option></select></div>
+        <div class="fld"><label for="s-dia">Tipo de dia</label><select id="s-dia"><option>Normal</option><option>Domingo</option><option>Feriado</option></select></div>
+        <div class="fld"><label for="s-desc">Serviço</label><input id="s-desc" list="dl-desc" placeholder="Ex.: Descarga Bobinas"></div>
+        <div class="fld"><label for="s-valor">Valor cobrado (cada)</label><input type="number" step="0.01" id="s-valor"></div>
+        <div class="fld"><label for="s-custo">Pagar ao prestador (cada)</label><input type="number" step="0.01" id="s-custo"></div>
+        <div class="fld"><label for="s-fat">Faturamento</label><select id="s-fat"><option>A FATURAR</option><option>FATURADO</option></select></div>
+        <div class="fld"><label for="s-pag">Pagamento</label><select id="s-pag"><option>A PAGAR</option><option>PAGO</option></select></div>
+        <div class="fld wide"><label for="s-pessoa">Prestadores <span class="hint" id="s-pessoa-hint">(digite o nome e tecle Enter; pode adicionar várias pessoas no mesmo turno)</span></label>
+          <div class="people" id="s-people"><input id="s-pessoa" list="dl-pessoas" placeholder="Nome do prestador"></div></div>
+        <div class="fld wide row">
+          <button class="btn pri" type="submit" id="s-submit">Lançar</button>
+          <button class="btn" type="button" id="s-cancel" hidden>Cancelar edição</button>
+          <span class="hint" id="s-preview"></span>
+        </div>
+      </form>
+    </div>
+    <div class="panel">
+      <div class="filters" id="s-filters">
+        <div class="fld"><label for="f-mes">Mês</label><select id="f-mes"></select></div>
+        <div class="fld"><label for="f-navio">Navio</label><select id="f-navio"></select></div>
+        <div class="fld"><label for="f-pessoa">Prestador</label><select id="f-pessoa"></select></div>
+        <div class="fld"><label for="f-pag">Pagamento</label><select id="f-pag"><option value="">Todos</option><option>A PAGAR</option><option>PAGO</option></select></div>
+        <div class="fld"><label for="f-fat">Faturamento</label><select id="f-fat"><option value="">Todos</option><option>A FATURAR</option><option>FATURADO</option></select></div>
+        <div class="fld"><label for="f-busca">Buscar</label><input id="f-busca" placeholder="terminal, serviço…"></div>
+      </div>
+    </div>
+    <div class="row" id="s-bulk">
+      <span class="muted" id="s-selcount">Nenhuma linha selecionada</span>
+      <button class="btn sm" data-bulk="fat" disabled>Marcar faturado</button>
+      <button class="btn sm" data-bulk="pago" disabled>Marcar pago</button>
+      <button class="btn sm" data-bulk="apagar" disabled>Voltar para a pagar</button>
+      <span style="flex:1"></span>
+      <button class="btn sm" id="s-csv">Exportar CSV</button>
+    </div>
+    <div class="tbl-wrap" id="s-table"></div>
+    <div class="row" style="justify-content:center"><button class="btn" id="s-more" hidden>Mostrar mais</button></div>
+  </section>
+
+  <!-- PAGAMENTOS -->
+  <section class="view" id="v-pagamentos" hidden>
+    <div class="vhead">
+      <div><h2>Pagamentos de sexta-feira</h2><p>Tudo que está "a pagar" com data até a sexta escolhida entra no pagamento. Confira, marque quem foi pago e feche a semana.</p></div>
+      <div class="row">
+        <div class="fld"><label for="pg-sexta">Sexta-feira</label><input type="date" id="pg-sexta"></div>
+      </div>
+    </div>
+    <div class="kpis" id="pg-kpis"></div>
+    <div class="panel" style="padding:0">
+      <div class="row" style="padding:12px;border-bottom:1px solid var(--line);justify-content:space-between">
+        <label class="row"><input type="checkbox" id="pg-all" checked> <span>Selecionar todos</span></label>
+        <div class="row">
+          <button class="btn sm" id="pg-copy">Copiar resumo</button>
+          <label class="row hint"><input type="checkbox" id="pg-caixa" checked> lançar saída no caixa</label>
+          <button class="btn pri" id="pg-pay">Marcar como pago</button>
+        </div>
+      </div>
+      <div id="pg-list"></div>
+    </div>
+    <div class="panel">
+      <h3>Pagamentos fechados</h3>
+      <div id="pg-hist"></div>
+    </div>
+  </section>
+
+  <!-- NAVIOS -->
+  <section class="view" id="v-navios" hidden>
+    <div class="vhead">
+      <div><h2>Navios e faturas</h2><p>Por navio: quanto foi prestado, quanto já virou nota fiscal, o que falta receber e a margem depois do custo e imposto.</p></div>
+      <div class="row" style="align-items:flex-end"><button class="btn" id="n-novo" type="button">Novo navio por tonelagem</button><div class="fld"><label for="n-filtro">Mostrar</label><select id="n-filtro"><option value="pend">Com pendência</option><option value="todos">Todos</option></select></div></div>
+    </div>
+    <div class="kpis" id="n-kpis"></div>
+    <div class="vhead"><div><h3>Por tonelagem</h3><p>Faturados num valor fechado no final do navio (toneladas × preço por tonelada). Diárias da equipe e outros custos entram como custo do navio.</p></div></div>
+    <div class="tbl-wrap" id="n-ton"></div>
+    <div class="vhead"><div><h3>Por diária</h3><p>Faturados pelas diárias lançadas, conforme a tabela de preços.</p></div></div>
+    <div class="tbl-wrap" id="n-table"></div>
+  </section>
+
+  <!-- CAIXA -->
+  <section class="view" id="v-caixa" hidden>
+    <div class="vhead">
+      <div><h2>Caixa</h2><p>Entradas e saídas da conta da empresa, com saldo acumulado.</p></div>
+    </div>
+    <div class="kpis" id="c-kpis"></div>
+    <div class="panel">
+      <h3>Novo movimento</h3>
+      <form class="f" id="c-form" autocomplete="off">
+        <div class="fld"><label for="c-data">Data</label><input type="date" id="c-data" required></div>
+        <div class="fld" style="grid-column:span 2"><label for="c-desc">Descrição</label><input id="c-desc" required placeholder="Ex.: Contabilidade"></div>
+        <div class="fld"><label for="c-tipo">Tipo</label><input id="c-tipo" list="dl-tipos" required></div>
+        <div class="fld"><label for="c-dir">Movimento</label><select id="c-dir"><option value="saida">Saída</option><option value="entrada">Entrada</option></select></div>
+        <div class="fld"><label for="c-valor">Valor</label><input type="number" step="0.01" min="0" id="c-valor" required></div>
+        <div class="fld" style="grid-column:span 2"><label for="c-obs">Observação</label><input id="c-obs"></div>
+        <div class="fld"><button class="btn pri" type="submit">Lançar</button></div>
+      </form>
+    </div>
+    <div class="filters">
+      <div class="fld"><label for="c-fmes">Mês</label><select id="c-fmes"></select></div>
+      <div class="fld"><label for="c-ftipo">Tipo</label><select id="c-ftipo"></select></div>
+    </div>
+    <div class="tbl-wrap" id="c-table"></div>
+  </section>
+
+  <!-- CADASTROS -->
+  <section class="view" id="v-cadastros" hidden>
+    <div class="vhead"><div><h2>Cadastros</h2><p>Prestadores, tabela de preços, alíquota de imposto usada nas margens e dados para emitir a NFS-e.</p></div></div>
+    <div class="panel adm">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Emissor de NFS-e deste computador</h3><div class="row" id="em-status2"></div></div>
+      <p class="hint" style="margin:0 0 10px">A nota é emitida pelo programa instalado no PC que tem o certificado digital. Nesse PC, abra "Código do emissor 4Sides" no menu Iniciar, copie o código e cole aqui (uma vez por navegador).</p>
+      <form class="f" id="em-form" autocomplete="off">
+        <div class="fld" style="grid-column:span 2"><label for="em-token">Código do emissor</label><input id="em-token" autocomplete="off" spellcheck="false"></div>
+        <div class="fld"><button class="btn pri" type="submit">Parear</button></div>
+      </form>
+    </div>
+    <div class="panel adm">
+      <h3>Usuários</h3>
+      <p class="hint" style="margin:-6px 0 10px">Quem cria acesso na tela de entrada aparece aqui para você liberar. Operador lança e edita serviços; administrador vê e altera tudo.</p>
+      <div id="us-list"></div>
+    </div>
+    <div class="panel adm">
+      <h3>Backup</h3>
+      <p class="hint" style="margin:-6px 0 10px">Baixe uma cópia de todos os dados ou restaure a partir de um arquivo. Restaurar substitui os documentos do arquivo pelos do backup.</p>
+      <div class="row"><button class="btn" type="button" id="bk-exp">Baixar backup</button><label class="btn" for="bk-imp">Restaurar backup…</label><input type="file" id="bk-imp" accept="application/json,.json" hidden></div>
+    </div>
+    <div class="panel" id="fx-panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px"><h3>Nota fiscal de serviço (NFS-e Nacional)</h3><div class="row" id="em-status"></div></div>
+      <form class="f" id="fx-form" autocomplete="off">
+        <div class="fld wide lbl" style="margin-top:4px">Sua empresa (prestador)</div>
+        <div class="fld" style="grid-column:span 2"><label for="fx-razao">Razão social</label><input id="fx-razao"></div>
+        <div class="fld"><label for="fx-cnpj">CNPJ</label><input id="fx-cnpj" inputmode="numeric"></div>
+        <div class="fld"><label for="fx-im">Inscrição municipal</label><input id="fx-im"></div>
+        <div class="fld"><label for="fx-cmun">Município (código IBGE)</label><input id="fx-cmun" inputmode="numeric" maxlength="7" placeholder="7 dígitos"></div>
+        <div class="fld"><label for="fx-mun">Município (nome)</label><input id="fx-mun"></div>
+        <div class="fld"><label for="fx-regime">Regime</label><select id="fx-regime"><option value="3">Simples Nacional (ME/EPP)</option><option value="2">MEI</option><option value="1">Não optante do Simples</option></select></div>
+        <div class="fld"><label for="fx-apur">Apuração no Simples</label><select id="fx-apur"><option value="1">Tributos federais e ISS pelo Simples</option><option value="2">Federais pelo Simples, ISS fora</option><option value="3">Federais e ISS fora do Simples</option></select></div>
+        <div class="fld wide lbl" style="margin-top:8px">Serviço padrão da nota</div>
+        <div class="fld"><label for="fx-ctrib">Código de tributação nacional</label><input id="fx-ctrib" inputmode="numeric" maxlength="6" placeholder="6 dígitos, ex. 200101"></div>
+        <div class="fld"><label for="fx-ctribmun">Código municipal (opcional)</label><input id="fx-ctribmun" maxlength="3"></div>
+        <div class="fld"><label for="fx-nbs">Código NBS</label><input id="fx-nbs" inputmode="numeric" maxlength="9" placeholder="9 dígitos"></div>
+        <div class="fld"><label for="fx-aliq">Alíquota ISS (%)</label><input type="number" step="0.01" id="fx-aliq"></div>
+        <div class="fld"><label for="fx-ret">ISS</label><select id="fx-ret"><option value="1">Não retido</option><option value="2">Retido pelo tomador</option></select></div>
+        <div class="fld"><label for="fx-psn">Tributos aprox. no Simples (%)</label><input type="number" step="0.01" id="fx-psn" placeholder="ex. 6,00"></div>
+        <div class="fld wide"><label for="fx-desc">Descrição padrão</label><textarea id="fx-desc" rows="2" placeholder="Use {navio}, {inicio}, {fim}, {servicos}, {toneladas}"></textarea></div>
+        <div class="fld"><button class="btn pri" type="submit">Salvar dados fiscais</button></div>
+      </form>
+      <h3 style="margin:18px 0 10px">Clientes (tomadores)</h3>
+      <form class="f" id="tm-form" autocomplete="off" style="margin-bottom:10px">
+        <div class="fld"><label for="tm-cnpj">CNPJ</label><input id="tm-cnpj" inputmode="numeric" required></div>
+        <div class="fld" style="grid-column:span 2"><label for="tm-nome">Razão social</label><input id="tm-nome" required></div>
+        <div class="fld"><label for="tm-email">E-mail</label><input type="email" id="tm-email"></div>
+        <div class="fld"><label for="tm-cep">CEP</label><input id="tm-cep" inputmode="numeric"></div>
+        <div class="fld"><label for="tm-cmun">Código IBGE do município</label><input id="tm-cmun" inputmode="numeric"></div>
+        <div class="fld" style="grid-column:span 2"><label for="tm-lgr">Rua</label><input id="tm-lgr"></div>
+        <div class="fld"><label for="tm-nro">Número</label><input id="tm-nro"></div>
+        <div class="fld"><label for="tm-bairro">Bairro</label><input id="tm-bairro"></div>
+        <div class="fld"><button class="btn" type="submit">Salvar cliente</button></div>
+        <span class="hint" style="grid-column:1/-1">O endereço é obrigatório quando o ISS é retido pelo cliente. Para alterar um cliente, salve de novo com o mesmo CNPJ.</span>
+      </form>
+      <div id="tm-list"></div>
+    </div>
+    <div class="panel">
+      <h3>Prestadores</h3>
+      <form class="f" id="pr-form" autocomplete="off" style="margin-bottom:12px">
+        <div class="fld"><label for="pr-nome">Nome</label><input id="pr-nome" required></div>
+        <div class="fld"><label for="pr-tipo">Tipo</label><select id="pr-tipo"><option>Avulso</option><option>MEI</option></select></div>
+        <div class="fld"><label for="pr-pix">Chave PIX</label><input id="pr-pix"></div>
+        <div class="fld"><label for="pr-tel">Telefone</label><input id="pr-tel"></div>
+        <div class="fld"><button class="btn pri" type="submit">Adicionar</button></div>
+      </form>
+      <div class="fld" style="max-width:260px;margin-bottom:10px"><label for="pr-busca">Buscar prestador</label><input id="pr-busca"></div>
+      <div class="tbl-wrap" id="pr-table" style="max-height:520px;overflow:auto"></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>Tabela de preços</h3>
+        <p class="hint" style="margin:-6px 0 10px">Edite o valor e o campo sai do foco para salvar. Novos lançamentos usam estes valores; os antigos não mudam.</p>
+        <div class="fld" style="max-width:200px;margin-bottom:10px"><label for="tp-funcao">Função</label><select id="tp-funcao"><option>OPERADOR</option><option>CONFERENTE</option><option>AUXILIAR</option></select></div>
+        <div class="tbl-wrap" id="tp-table"></div>
+      </div>
+      <div class="panel">
+        <h3>Imposto</h3>
+        <form class="f" id="imp-form">
+          <div class="fld"><label for="imp-val">Alíquota sobre o faturado (%)</label><input type="number" step="0.01" id="imp-val"></div>
+          <div class="fld"><button class="btn" type="submit">Salvar</button></div>
+        </form>
+        <p class="hint">Usada para estimar o lucro por navio e no painel.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"><div class="dlg-h"><h3 id="dlg-t"></h3><button class="btn sm" id="dlg-x" type="button">Fechar</button></div><div class="dlg-b" id="dlg-b"></div></dialog>
+<div id="toast" hidden></div>
+
+<datalist id="dl-navios"></datalist><datalist id="dl-terminais"></datalist><datalist id="dl-req"></datalist>
+<datalist id="dl-desc"></datalist><datalist id="dl-pessoas"></datalist><datalist id="dl-tipos"></datalist>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const brl = new Intl.NumberFormat("pt-BR", {style:"currency", currency:"BRL"});
+const R = v => brl.format(+v || 0);
+const fd = d => d ? d.slice(8,10) + "/" + d.slice(5,7) + "/" + d.slice(0,4) : "";
+const fds = d => d ? d.slice(8,10) + "/" + d.slice(5,7) : "";
+const MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+const fm = m => MESES[+m.slice(5,7)-1] + "/" + m.slice(2,4);
+const iso = dt => dt.getFullYear() + "-" + String(dt.getMonth()+1).padStart(2,"0") + "-" + String(dt.getDate()).padStart(2,"0");
+const parse = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const today = () => iso(new Date());
+const fridayOf = s => { const d = parse(s); const add = (5 - d.getDay() + 7) % 7; d.setDate(d.getDate() + add); return iso(d); };
+const slug = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || "x";
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+const sum = (a, f) => a.reduce((t, x) => t + (+f(x) || 0), 0);
+
+function toast(msg){ const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3200); }
+
+/* ---------- estado ---------- */
+const S = { serv:{}, caixa:{}, config:{}, pagamentos:{}, loaded:{servicos:false,caixa:false,config:false,pagamentos:false}, versions:{} };
+let db = null, canWrite = true;
+
+/* ---------- Supabase (mesmo projeto do Steel Port; tabelas fat_*) ---------- */
+const SUPA_URL = "https://vvkhjadutrmjjprsoooy.supabase.co";
+const SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2a2hqYWR1dHJtampwcnNvb295Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM5NTYzODAsImV4cCI6MjA4OTUzMjM4MH0.Pqd28EuifwCx41IC2XaWWqwC26c_IbbtzfvjyKsNFYw";
+const sb = window.supabase ? window.supabase.createClient(SUPA_URL, SUPA_KEY, {auth:{persistSession:true, autoRefreshToken:true, storageKey:"fat-auth"}}) : null;
+const ME = {user:null, papel:null, nome:""};
+const isAdmin = () => ME.papel === "admin";
+const COLL_KEY = {servicos:"serv", caixa:"caixa", config:"config", pagamentos:"pagamentos"};
+// Mesma interface usada antes (doc(...).set/get/delete); a escrita normal passa por merge() → fat_merge
+function makeDb(){
+  const doc = path => { const [colecao, id] = path.split("/");
+    return {
+      async get(){ const {data, error} = await sb.from("fat_docs").select("dados").eq("colecao", colecao).eq("id", id).maybeSingle(); if (error) throw error; return {exists:!!data, data:() => data?.dados}; },
+      async set(dados){ const {error} = await sb.from("fat_docs").upsert({colecao, id, dados}); if (error) throw error; },
+      async delete(){ const {error} = await sb.from("fat_docs").delete().eq("colecao", colecao).eq("id", id); if (error) throw error; }
+    }; };
+  return {doc};
+}
+// Download pelo navegador (substitui o recurso de downloads do Claude)
+const downloads = { async save({filename, data}){ const blob = data instanceof Uint8Array ? new Blob([data], {type:"application/pdf"}) : new Blob([data], {type: filename.endsWith(".json") ? "application/json" : "text/csv;charset=utf-8"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); } };
+
+function allServ(){
+  const out = [];
+  for (const [mes, doc] of Object.entries(S.serv)) for (const [id, it] of Object.entries(doc.items || {})) if (it && it.data) out.push({...it, id, mes});
+  return out;
+}
+function allCaixa(){
+  const out = [];
+  for (const [ano, doc] of Object.entries(S.caixa)) for (const [id, it] of Object.entries(doc.items || {})) if (it && it.data) out.push({...it, id, ano});
+  return out.sort((a,b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.id < b.id ? -1 : 1));
+}
+const cfg = id => S.config[id] || {};
+const precos = () => cfg("geral").precos || {};
+const imposto = () => +(cfg("geral").imposto ?? 6.2);
+const naviosCfg = () => Object.fromEntries(Object.entries(cfg("navios").items || {}).filter(([,v]) => v));
+const fatValida = f => !f.status || f.status === "emitida" || f.status === "manual";
+const fiscal = () => cfg("fiscal");
+const tomadores = () => Object.fromEntries(Object.entries(fiscal().tomadores || {}).filter(([,v]) => v));
+const digits = s => String(s || "").replace(/\D/g, "");
+const fmtCnpj = s => { const d = digits(s); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : s || ""; };
+const tonSet = () => new Set(Object.values(naviosCfg()).filter(n => n.modalidade === "tonelagem").map(n => n.nome));
+const isTon = nome => tonSet().has(nome);
+const vCob = (s, T) => T.has(s.navio) ? 0 : (+s.valor || 0); // valor cobrado por diária (zero em navio por tonelagem)
+const prestadores = () => Object.fromEntries(Object.entries(cfg("prestadores").items || {}).filter(([,v]) => v));
+function preco(funcao, periodo, dia){
+  const p = Object.values(precos()).find(x => x && x.funcao === funcao && x.periodo === periodo && x.dia === dia);
+  return p ? {valor:+p.valor, custo:+p.custo} : null;
+}
+
+/* ---------- escrita (uma por documento por vez) ---------- */
+const queues = {};
+function enqueue(path, fn){ const p = (queues[path] || Promise.resolve()).then(fn, fn); queues[path] = p.catch(() => {}); return p; }
+function merge(coll, id, patch, init){
+  if (!db) { toast("Sem conexão com o banco de dados."); return Promise.reject(); }
+  const path = coll + "/" + id;
+  return enqueue(path, async () => {
+    // Mescla no servidor (atômica): objetos se combinam e null apaga a chave
+    const {error} = await sb.rpc("fat_merge", {p_colecao:coll, p_id:id, p_patch:patch, p_inicial:init || {}});
+    if (error) throw error;
+    aplicaLocal(coll, id, patch, init);
+  }).catch(e => { fail(e); throw e; });
+}
+// Mostra a mudança na hora, sem esperar o tempo real
+function deepMerge(a, b){ const r = (a && typeof a === "object" && !Array.isArray(a)) ? {...a} : {};
+  for (const [k, v] of Object.entries(b || {})){ if (v === null) delete r[k]; else if (v && typeof v === "object" && !Array.isArray(v) && r[k] && typeof r[k] === "object" && !Array.isArray(r[k])) r[k] = deepMerge(r[k], v); else r[k] = v; }
+  return r; }
+function aplicaLocal(coll, id, patch, init){ const key = COLL_KEY[coll]; const cur = S[key][id];
+  S[key] = {...S[key], [id]: deepMerge(cur ?? deepMerge({}, init || {}), patch)}; schedule(); }
+function fail(e){
+  if (!e) return;
+  console.warn(e);
+  if (e.code === "42501" || /row-level security|permission/i.test(e.message || "")) toast("Você não tem permissão para alterar estes dados.");
+  else if (e.code === "PGRST301" || /JWT/i.test(e.message || "")) toast("Sua sessão expirou. Entre de novo.");
+  else toast("Não foi possível salvar agora. Tente de novo em instantes.");
+}
+async function saveServItems(list){ // list of {id, mes?, ...fields}
+  const byMes = {};
+  for (const it of list){ const m = it.data.slice(0,7); (byMes[m] ||= {})[it.id] = clean(it); }
+  await Promise.all(Object.entries(byMes).map(([m, items]) => merge("servicos", m, {items}, {mes:m})));
+}
+async function patchServ(list, patch){ // list of items with mes
+  const byMes = {};
+  for (const it of list) (byMes[it.mes] ||= {})[it.id] = patch;
+  await Promise.all(Object.entries(byMes).map(([m, items]) => merge("servicos", m, {items})));
+}
+function clean(it){ const o = {...it}; delete o.id; delete o.mes; delete o.ano; for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === "") delete o[k]; return o; }
+async function addCaixa(item){ const id = uid(); const ano = item.data.slice(0,4); await merge("caixa", ano, {items:{[id]:item}}, {ano}); return {ano, id}; }
+
+/* ---------- conexão ---------- */
+/* ---------- login ---------- */
+const lgMsg = (t, cls = "") => { const m = $("#lg-msg"); m.textContent = t; m.className = "msg " + cls; };
+function mostraLogin(msg, cls){ $("#shell").hidden = true; $("#login").hidden = false; if (msg) lgMsg(msg, cls); }
+$("#lg-form").addEventListener("submit", async e => { e.preventDefault(); if (!sb) return;
+  $("#lg-entrar").disabled = true; lgMsg("Entrando…");
+  const {error} = await sb.auth.signInWithPassword({email:$("#lg-email").value.trim(), password:$("#lg-senha").value});
+  $("#lg-entrar").disabled = false;
+  if (error) lgMsg(/Invalid login/i.test(error.message) ? "E-mail ou senha incorretos." : /confirm/i.test(error.message) ? "Confirme o e-mail pelo link que enviamos antes de entrar." : error.message, "bad");
+});
+$("#lg-criar").addEventListener("click", async () => { if (!sb) return;
+  const email = $("#lg-email").value.trim(), password = $("#lg-senha").value;
+  if (!email || password.length < 6){ lgMsg("Preencha o e-mail e uma senha de pelo menos 6 caracteres e clique de novo em Criar acesso.", "bad"); return; }
+  const {data, error} = await sb.auth.signUp({email, password, options:{data:{app:"faturamento"}, emailRedirectTo:location.origin + location.pathname}});
+  if (error){ lgMsg(error.message, "bad"); return; }
+  lgMsg(data.session ? "Acesso criado. Peça ao administrador para liberar o seu usuário." : "Acesso criado. Confirme pelo link enviado ao seu e-mail e depois peça ao administrador para liberar.", "good");
+});
+$("#lg-esqueci").addEventListener("click", async () => { if (!sb) return; const email = $("#lg-email").value.trim();
+  if (!email){ lgMsg("Digite o seu e-mail e clique de novo em Esqueci a senha.", "bad"); return; }
+  const {error} = await sb.auth.resetPasswordForEmail(email, {redirectTo:location.origin + location.pathname});
+  lgMsg(error ? error.message : "Enviamos um link para redefinir a senha.", error ? "bad" : "good"); });
+$("#who-sair").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
+
+let iniciado = false, canal = null;
+async function boot(){
+  if (!sb){ $("#loading").textContent = "Não foi possível carregar a conexão com o banco de dados. Verifique a internet e recarregue."; return; }
+  sb.auth.onAuthStateChange(async (ev, session) => {
+    if (ev === "PASSWORD_RECOVERY"){ const nova = prompt("Digite a nova senha (mínimo 6 caracteres):"); if (nova && nova.length >= 6){ const {error} = await sb.auth.updateUser({password:nova}); alert(error ? error.message : "Senha alterada."); } }
+    if (session && !iniciado) entrar(session.user);
+    if (!session && iniciado) location.reload();
+  });
+  const {data:{session}} = await sb.auth.getSession();
+  if (session) entrar(session.user); else mostraLogin();
+}
+async function entrar(user){
+  if (iniciado) return; iniciado = true;
+  ME.user = user;
+  const {data:m, error} = await sb.from("fat_membros").select("papel,nome").eq("user_id", user.id).maybeSingle();
+  if (error || !m){ iniciado = false; await sb.auth.signOut(); mostraLogin(error ? "Erro ao verificar o acesso: " + error.message : "Seu acesso ainda não foi liberado. Peça ao administrador.", "bad"); return; }
+  ME.papel = m.papel; ME.nome = m.nome || user.email;
+  $("#login").hidden = true; $("#shell").hidden = false; $("#who-nome").textContent = ME.nome + (isAdmin() ? "" : " · operador");
+  db = makeDb();
+  if (!isAdmin()){
+    // operador: só Serviços (o banco também só entrega servicos e config geral/navios/prestadores)
+    $$("#tabs a").forEach(a => { if (a.getAttribute("href") !== "#servicos") a.hidden = true; });
+    $$(".adm").forEach(el => el.remove());
+    S.loaded.caixa = S.loaded.pagamentos = true;
+    if (location.hash !== "#servicos") location.hash = "#servicos";
+  } else checkEmissor();
+  await carregaTudo();
+  canal = sb.channel("fat_docs").on("postgres_changes", {event:"*", schema:"public", table:"fat_docs"}, p => {
+    const r = p.new && p.new.colecao ? p.new : p.old; if (!r || !COLL_KEY[r.colecao]) return; recarrega(r.colecao, r.id, p.eventType === "DELETE");
+  }).subscribe(st => { if (st === "SUBSCRIBED") setSync("ok","sincronizado"); else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT") setSync("err","sem tempo real"); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") carregaTudo(); });
+  route();
+}
+async function carregaTudo(){
+  const out = {serv:{}, caixa:{}, config:{}, pagamentos:{}};
+  for (let de = 0; ; de += 1000){
+    const {data, error} = await sb.from("fat_docs").select("colecao,id,dados").range(de, de + 999);
+    if (error){ setSync("err","erro de conexão"); console.warn(error); fail(error); return; }
+    for (const r of data) if (COLL_KEY[r.colecao]) out[COLL_KEY[r.colecao]][r.id] = r.dados;
+    if (data.length < 1000) break;
+  }
+  Object.assign(S, out); for (const k of Object.keys(S.loaded)) S.loaded[k] = true;
+  setSync("ok","sincronizado"); schedule();
+}
+async function recarrega(colecao, id, apagado){
+  const key = COLL_KEY[colecao];
+  if (apagado){ const o = {...S[key]}; delete o[id]; S[key] = o; schedule(); return; }
+  const {data} = await sb.from("fat_docs").select("dados").eq("colecao", colecao).eq("id", id).maybeSingle();
+  if (data) { S[key] = {...S[key], [id]: data.dados}; schedule(); }
+}
+const allLoaded = () => Object.values(S.loaded).every(Boolean);
+function setSync(cls, txt){ const s = $("#sync"); s.className = "sync " + cls; s.textContent = txt; }
+let raf = 0;
+function schedule(){ clearTimeout(raf); raf = setTimeout(renderAll, 30); }
+
+/* ---------- roteamento ---------- */
+const VIEWS = ["painel","servicos","pagamentos","navios","caixa","cadastros"];
+function route(){
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "painel";
+  for (const x of VIEWS) $("#v-" + x).hidden = x !== v || !Object.values(S.loaded).some(Boolean);
+  $$("#tabs a").forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + v ? "page" : "false"));
+  S.view = v; renderAll();
+}
+window.addEventListener("hashchange", route);
+
+function renderAll(){
+  if (!Object.values(S.loaded).some(Boolean) && !Object.keys(S.serv).length) return;
+  $("#loading").hidden = true;
+  if (!S.view) S.view = "painel";
+  for (const x of VIEWS) $("#v-" + x).hidden = x !== S.view;
+  fillLists();
+  ({painel:rPainel, servicos:rServicos, pagamentos:rPagamentos, navios:rNavios, caixa:rCaixa, cadastros:rCadastros})[S.view]();
+}
+
+function fillLists(){
+  const serv = allServ();
+  const setDL = (id, vals) => { const el = $("#" + id); const html = [...new Set(vals.filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt")).map(v => `<option value="${esc(v)}">`).join(""); if (el._h !== html) { el.innerHTML = html; el._h = html; } };
+  setDL("dl-navios", [...serv.map(s => s.navio), ...Object.values(naviosCfg()).map(n => n.nome)]);
+  setDL("dl-terminais", [...(cfg("geral").terminais || []), ...serv.map(s => s.terminal)]);
+  setDL("dl-req", [...(cfg("geral").requisitantes || []), ...serv.map(s => s.requisitante)]);
+  setDL("dl-desc", serv.map(s => s.descricao));
+  setDL("dl-pessoas", Object.values(prestadores()).filter(p => p.ativo !== false).map(p => p.nome));
+  setDL("dl-tipos", ["Recebido","Despesas PJ","Imposto Pg","Aplicação","Resgate Aplicação","Distribuição Alcinei","Distribuição Luan","Pagamento MO","Custo navio", ...allCaixa().map(c => c.tipo)]);
+}
+
+/* ---------- agregados por navio ---------- */
+function navioStats(){
+  const serv = allServ(), nc = naviosCfg(), map = {}, T = tonSet();
+  const get = nome => map[nome] ||= {nome, bruto:0, custo:0, aPagar:0, nServ:0, aFaturarServ:0, ini:null, fim:null, faturas:[], custos:[], key:slug(nome), ton:false};
+  for (const s of serv){ if (!s.navio) continue; const n = get(s.navio); n.bruto += vCob(s, T); n.custo += +s.custo||0; n.nServ++;
+    if (s.pag === "A PAGAR") n.aPagar += +s.custo||0; if (s.fat !== "FATURADO") n.aFaturarServ += vCob(s, T);
+    if (!n.ini || s.data < n.ini) n.ini = s.data; if (!n.fim || s.data > n.fim) n.fim = s.data; }
+  for (const [k, c] of Object.entries(nc)){ const n = get(c.nome); n.key = k; n.ordem = c.ordem;
+    n.faturas = Object.entries(c.faturas || {}).filter(([,f]) => f).map(([id,f]) => ({...f, id}));
+    n.custos = Object.entries(c.custos || {}).filter(([,f]) => f).map(([id,f]) => ({...f, id}));
+    if (c.modalidade === "tonelagem"){ n.ton = true; n.toneladas = +c.toneladas || 0; n.precoTon = +c.precoTon || 0; n.adicional = +c.adicional || 0; n.finalizado = !!c.finalizado;
+      n.bruto = n.toneladas * n.precoTon + n.adicional; } }
+  const imp = imposto() / 100;
+  for (const n of Object.values(map)){
+    n.outros = sum(n.custos, c => c.valor);
+    const validas = n.faturas.filter(fatValida);
+    n.faturado = sum(validas, f => f.valor);
+    n.recebido = sum(validas.filter(f => f.recebido), f => f.valor);
+    n.aFaturar = Math.max(0, n.bruto - n.faturado);
+    n.aReceber = n.faturado - n.recebido;
+    const base = Math.max(n.faturado, n.bruto);
+    n.custoTotal = n.custo + n.outros;
+    n.lucro = base - n.custoTotal - base * imp;
+    n.margem = base ? n.lucro / base : null;
+    n.status = n.ton && !n.finalizado && !n.faturado ? "operacao" : n.aFaturar > 0.5 ? "faturar" : n.aReceber > 0.5 ? "receber" : n.aPagar > 0 ? "pagar" : "ok";
+  }
+  return Object.values(map).sort((a,b) => (b.fim || "").localeCompare(a.fim || "") || (b.ordem||0) - (a.ordem||0));
+}
+const STATUS = {operacao:["mute","Em operação"], faturar:["warn","A faturar"], receber:["info","A receber"], pagar:["bad","Equipe a pagar"], ok:["good","Quitado"]};
+const chip = st => `<span class="chip ${STATUS[st][0]}">${STATUS[st][1]}</span>`;
+
+/* ---------- PAINEL ---------- */
+function rPainel(){
+  const serv = allServ(); const F = fridayOf(today());
+  const pend = serv.filter(s => s.pag === "A PAGAR" && s.data <= F);
+  const pessoas = new Set(pend.map(s => s.nome));
+  const depois = serv.filter(s => s.pag === "A PAGAR" && s.data > F);
+  const isHoje = F === today();
+  $("#p-friday").innerHTML = `<div><div class="lbl">${isHoje ? "Pagamento de hoje" : "Próximo pagamento"} · sexta ${fd(F)}</div>
+    <div class="big">${R(sum(pend, s => s.custo))}</div>
+    <div>${pend.length} diárias de ${pessoas.size} ${pessoas.size === 1 ? "prestador" : "prestadores"}${depois.length ? ` · ${depois.length} lançamentos ficam para a sexta seguinte` : ""}</div></div>
+    <a class="btn" href="#pagamentos">Abrir pagamento</a>`;
+  const ns = navioStats(); const ano = today().slice(0,4);
+  const servAno = serv.filter(s => s.data.startsWith(ano)); const T = tonSet();
+  const tonAno = ns.filter(n => n.ton && (n.fim || "").startsWith(ano));
+  const recAno = sum(allCaixa().filter(c => c.data.startsWith(ano) && c.tipo === "Recebido"), c => c.entrada);
+  const kp = [
+    ["A faturar", R(sum(ns.filter(n => n.status !== "operacao"), n => n.aFaturar)), `${ns.filter(n => n.status !== "operacao" && n.aFaturar > .5).length} navios com serviço sem nota${ns.some(n => n.status === "operacao") ? " · tonelagem em operação fora" : ""}`],
+    ["A receber", R(sum(ns, n => n.aReceber)), `${ns.filter(n => n.aReceber > .5).length} notas em aberto`],
+    ["Equipe a pagar (total)", R(sum(serv.filter(s => s.pag === "A PAGAR"), s => s.custo)), "inclui lançamentos futuros"],
+    [`Serviços por diária ${ano}`, R(sum(servAno, s => vCob(s, T))), `${servAno.filter(s => !T.has(s.navio)).length} diárias · margem bruta ${pct(sum(servAno,s=>vCob(s,T)), sum(servAno.filter(s => !T.has(s.navio)),s=>s.custo))}`],
+    [`Por tonelagem ${ano}`, R(sum(tonAno, n => n.bruto)), `${tonAno.length} navio${tonAno.length===1?"":"s"} · resultado ${R(sum(tonAno, n => n.lucro))}`],
+    [`Custo MO ${ano}`, R(sum(servAno, s => s.custo)), "todas as diárias pagas ou a pagar"],
+    [`Recebido no caixa ${ano}`, R(recAno), "lançamentos tipo Recebido"],
+  ];
+  $("#p-kpis").innerHTML = kp.map(([l,v,s]) => `<div class="kpi"><div class="lbl">${l}</div><div class="v">${v}</div><div class="s">${esc(s)}</div></div>`).join("");
+  $("#p-chart").innerHTML = chart(serv);
+  const pendN = ns.filter(n => n.status !== "ok").slice(0, 10);
+  $("#p-navios").innerHTML = pendN.length ? `<div class="tbl-wrap"><table><thead><tr><th>Navio</th><th>Situação</th><th class="n">Valor</th></tr></thead><tbody>${
+    pendN.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td>${esc(n.nome)}</td><td>${chip(n.status)}</td><td class="n">${n.status==="operacao" ? `<span class="muted">custo até agora</span> ${R(n.custoTotal)}` : R(n.status==="faturar"?n.aFaturar:n.status==="receber"?n.aReceber:n.aPagar)}</td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="empty">Nenhuma pendência. Todos os navios estão faturados, recebidos e pagos.</div>`;
+}
+const pct = (a, b) => a ? Math.round((a - b) / a * 100) + "%" : "–";
+function chart(serv){
+  const now = parse(today()); const months = [];
+  for (let i = 11; i >= 0; i--){ const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(iso(d).slice(0,7)); }
+  const by = Object.fromEntries(months.map(m => [m, {v:0,c:0}])); const TS = tonSet();
+  for (const s of serv){ const m = s.data.slice(0,7); if (by[m]) { by[m].v += vCob(s, TS); by[m].c += +s.custo||0; } }
+  for (const n of navioStats()) if (n.ton && n.fim && by[n.fim.slice(0,7)]) by[n.fim.slice(0,7)].v += n.bruto;
+  const max = Math.max(1, ...months.map(m => by[m].v));
+  const step = niceStep(max / 4); const top = Math.ceil(max / step) * step;
+  const W = 720, H = 230, L = 56, B = 26, T = 10, cw = (W - L - 8) / 12, bw = Math.min(18, cw / 2 - 3);
+  const y = v => T + (H - T - B) * (1 - v / top);
+  let g = "";
+  for (let v = 0; v <= top + 1; v += step) g += `<line x1="${L}" x2="${W-4}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L-6}" y="${y(v)+3}" text-anchor="end">${v >= 1000 ? Math.round(v/1000) + "k" : v}</text>`;
+  months.forEach((m, i) => { const x = L + i * cw + cw/2; const d = by[m];
+    g += `<rect x="${x - bw - 1}" y="${y(d.v)}" width="${bw}" height="${Math.max(0, y(0) - y(d.v))}" rx="2" fill="var(--accent)"><title>${fm(m)} serviços ${R(d.v)}</title></rect>`;
+    g += `<rect x="${x + 1}" y="${y(d.c)}" width="${bw}" height="${Math.max(0, y(0) - y(d.c))}" rx="2" fill="var(--warn)"><title>${fm(m)} custo ${R(d.c)}</title></rect>`;
+    g += `<text x="${x}" y="${H - 8}" text-anchor="middle">${fm(m)}</text>`; });
+  return `<svg class="bars" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Serviços e custo por mês">${g}</svg>`;
+}
+function niceStep(x){ const p = Math.pow(10, Math.floor(Math.log10(x))); const n = x / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
+document.addEventListener("click", e => { const tr = e.target.closest("[data-navio]"); if (tr) openNavio(tr.dataset.navio); });
+
+/* ---------- SERVIÇOS ---------- */
+const SF = {limit:150, sel:new Set(), editing:null, people:[]};
+function rServicos(){
+  const serv = allServ();
+  const meses = [...new Set(serv.map(s => s.mes))].sort().reverse();
+  setOpts("#f-mes", [["","Todos os meses"], ...meses.map(m => [m, fm(m)])], S.fMesInit ? null : (meses.includes(today().slice(0,7)) ? today().slice(0,7) : meses.find(m => m <= today().slice(0,7)) || ""));
+  S.fMesInit = true;
+  setOpts("#f-navio", [["","Todos os navios"], ...[...new Set(serv.map(s => s.navio).filter(Boolean))].sort().map(n => [n,n])]);
+  setOpts("#f-pessoa", [["","Todos"], ...[...new Set(serv.map(s => s.nome).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt")).map(n => [n,n])]);
+  const f = {mes:$("#f-mes").value, navio:$("#f-navio").value, pessoa:$("#f-pessoa").value, pag:$("#f-pag").value, fat:$("#f-fat").value, q:$("#f-busca").value.trim().toLowerCase()};
+  let rows = serv.filter(s => (!f.mes || s.mes === f.mes) && (!f.navio || s.navio === f.navio) && (!f.pessoa || s.nome === f.pessoa) && (!f.pag || s.pag === f.pag) && (!f.fat || s.fat === f.fat)
+    && (!f.q || [s.terminal, s.descricao, s.requisitante, s.navio, s.nome, s.funcao].join(" ").toLowerCase().includes(f.q)));
+  rows.sort((a,b) => b.data.localeCompare(a.data) || (a.navio||"").localeCompare(b.navio||"") || (a.nome||"").localeCompare(b.nome||""));
+  S.filtered = rows; const T = tonSet();
+  for (const id of [...SF.sel]) if (!rows.some(r => r.id === id)) SF.sel.delete(id);
+  const shown = rows.slice(0, SF.limit);
+  $("#s-table").innerHTML = rows.length ? `<table><thead><tr><th><input type="checkbox" id="s-selall" aria-label="Selecionar todas"></th><th>Data</th><th>Navio</th><th>Prestador</th><th>Função</th><th>Período</th><th>Dia</th><th>Terminal</th><th>Serviço</th><th class="n">Cobrado</th><th class="n">Pagar</th><th>Fatur.</th><th>Pagto.</th><th></th></tr></thead><tbody>${
+    shown.map(s => `<tr data-id="${s.id}"><td><input type="checkbox" data-sel="${s.id}" ${SF.sel.has(s.id)?"checked":""} aria-label="Selecionar"></td><td class="num">${fd(s.data)}</td><td>${esc(s.navio)}</td><td>${esc(s.nome)}</td><td>${esc(cap(s.funcao))}</td><td class="mono">${esc(s.periodo)}</td><td>${s.dia && s.dia !== "Normal" ? `<span class="chip warn">${esc(s.dia)}</span>` : "Normal"}</td><td>${esc(s.terminal)}</td><td>${esc(s.descricao)}</td><td class="n">${T.has(s.navio) ? '<span class="chip info" title="Faturado pela tonelagem do navio">por tonelada</span>' : R(s.valor)}</td><td class="n">${R(s.custo)}</td>
+      <td>${T.has(s.navio) ? '<span class="chip mute">no navio</span>' : s.fat === "FATURADO" ? '<span class="chip good">Faturado</span>' : '<span class="chip warn">A faturar</span>'}</td>
+      <td>${s.pag === "PAGO" ? `<span class="chip good" title="${s.pagoEm ? "Pago na sexta " + fd(s.pagoEm) : ""}">Pago</span>` : '<span class="chip bad">A pagar</span>'}</td>
+      <td class="act"><button class="btn sm" data-edit="${s.id}">Editar</button> <button class="btn sm danger" data-del="${s.id}">Excluir</button></td></tr>`).join("")
+  }</tbody><tfoot><tr><td></td><td colspan="8">${rows.length} lançamentos${rows.length > shown.length ? ` (mostrando ${shown.length})` : ""}</td><td class="n">${R(sum(rows, s => vCob(s, T)))}</td><td class="n">${R(sum(rows, s => s.custo))}</td><td colspan="3"></td></tr></tfoot></table>`
+    : `<div class="empty">Nenhum serviço com esses filtros. Lance o primeiro no formulário acima ou mude o mês.</div>`;
+  $("#s-more").hidden = rows.length <= SF.limit;
+  updBulk();
+  if (!$("#s-data").value) { $("#s-data").value = today(); autoDia(); }
+  if (!SF.editing && $("#s-valor").value === "" && $("#s-custo").value === "") autoPreco();
+}
+const cap = s => s ? s.charAt(0) + s.slice(1).toLowerCase() : "";
+function setOpts(sel, opts, def){
+  const el = $(sel); const cur = def ?? el.value; const html = opts.map(([v,t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+  if (el._h !== html){ el.innerHTML = html; el._h = html; }
+  if (opts.some(([v]) => v === cur)) el.value = cur;
+}
+function updBulk(){
+  const n = SF.sel.size; $("#s-selcount").textContent = n ? `${n} selecionada${n>1?"s":""}` : "Nenhuma linha selecionada";
+  $$("#s-bulk [data-bulk]").forEach(b => b.disabled = !n || !canWrite);
+}
+["#f-mes","#f-navio","#f-pessoa","#f-pag","#f-fat"].forEach(s => $(s).addEventListener("change", () => { SF.limit = 150; rServicos(); }));
+$("#f-busca").addEventListener("input", () => { clearTimeout(SF.qt); SF.qt = setTimeout(() => { SF.limit = 150; rServicos(); }, 200); });
+$("#s-more").addEventListener("click", () => { SF.limit += 300; rServicos(); });
+$("#s-table").addEventListener("change", e => {
+  if (e.target.id === "s-selall"){ S.filtered.slice(0, SF.limit).forEach(r => e.target.checked ? SF.sel.add(r.id) : SF.sel.delete(r.id)); rServicos(); return; }
+  const id = e.target.dataset.sel; if (id){ e.target.checked ? SF.sel.add(id) : SF.sel.delete(id); updBulk(); }
+});
+$("#s-table").addEventListener("click", async e => {
+  const ed = e.target.dataset.edit, del = e.target.dataset.del;
+  if (ed) startEdit(allServ().find(s => s.id === ed));
+  if (del){
+    const b = e.target;
+    if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Confirmar"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Excluir"; }, 3000); return; }
+    const it = allServ().find(s => s.id === del); if (!it) return;
+    await merge("servicos", it.mes, {items:{[it.id]: null}}); toast("Lançamento excluído.");
+  }
+});
+$$("#s-bulk [data-bulk]").forEach(b => b.addEventListener("click", async () => {
+  const items = allServ().filter(s => SF.sel.has(s.id)); if (!items.length) return;
+  const k = b.dataset.bulk;
+  const patch = k === "fat" ? {fat:"FATURADO"} : k === "pago" ? {pag:"PAGO", pagoEm:fridayOf(today())} : {pag:"A PAGAR", pagoEm:null};
+  await patchServ(items, patch); SF.sel.clear(); toast(`${items.length} lançamentos atualizados.`);
+}));
+$("#s-csv").addEventListener("click", async () => {
+  const rows = S.filtered || [];
+  const head = ["Data","Navio","Prestador","Função","Período","Dia","Terminal","Serviço","Requisitante","Cobrado","Pagar","Faturamento","Pagamento","Pago em"];
+  const q = v => `"${String(v ?? "").replace(/"/g,'""')}"`;
+  const num = v => String(+v || 0).replace(".", ",");
+  const csv = "﻿" + [head.map(q).join(";"), ...rows.map(s => [fd(s.data), s.navio, s.nome, s.funcao, s.periodo, s.dia, s.terminal, s.descricao, s.requisitante, num(s.valor), num(s.custo), s.fat, s.pag, fd(s.pagoEm)].map((v,i) => i===9||i===10 ? v : q(v)).join(";"))].join("\r\n");
+  if (!downloads){ toast("Download indisponível nesta visualização."); return; }
+  try { await downloads.save({filename:`servicos-4sides-${today()}.csv`, data:csv}); } catch (e) { if (e?.code !== "declined") toast("Não foi possível gerar o arquivo."); }
+});
+
+// formulário
+function autoDia(){ const d = $("#s-data").value; if (!d) return; const sel = $("#s-dia"); if (sel.value === "Feriado") return; sel.value = parse(d).getDay() === 0 ? "Domingo" : "Normal"; }
+function autoPreco(){ const p = preco($("#s-funcao").value, $("#s-periodo").value, $("#s-dia").value); const ton = isTon($("#s-navio").value.trim().toUpperCase());
+  $("#s-valor").value = ton ? 0 : p ? p.valor : ""; $("#s-custo").value = p ? p.custo : ""; preview(); }
+function preview(){ const n = SF.editing ? 1 : SF.people.length + ($("#s-pessoa").value.trim() ? 1 : 0); const ton = isTon($("#s-navio").value.trim().toUpperCase());
+  const v = +$("#s-valor").value || 0, c = +$("#s-custo").value || 0;
+  $("#s-valor").disabled = ton; $("#s-fat").disabled = ton;
+  $("#s-preview").textContent = n ? `${n} diária${n>1?"s":""}: ${ton ? "navio por tonelagem (cobrança no final do navio)" : "cobrar " + R(v*n)} · pagar ${R(c*n)} · paga na sexta ${fd(fridayOf($("#s-data").value || today()))}` : (ton ? "Navio por tonelagem: só o valor a pagar ao prestador é lançado." : !v && !c ? "Sem preço na tabela para essa combinação; digite os valores." : ""); }
+$("#s-data").addEventListener("change", () => { autoDia(); autoPreco(); });
+$("#s-navio").addEventListener("change", () => { if (!SF.editing) autoPreco(); else preview(); });
+["#s-funcao","#s-periodo","#s-dia"].forEach(s => $(s).addEventListener("change", autoPreco));
+["#s-valor","#s-custo"].forEach(s => $(s).addEventListener("input", preview));
+function renderPeople(){ const box = $("#s-people"), inp = $("#s-pessoa");
+  $$(".pchip", box).forEach(x => x.remove());
+  SF.people.forEach((p, i) => { const c = document.createElement("span"); c.className = "pchip"; c.innerHTML = `${esc(p)}<button type="button" aria-label="Remover ${esc(p)}" data-rm="${i}">×</button>`; box.insertBefore(c, inp); });
+  preview(); }
+function addPerson(){ const inp = $("#s-pessoa"); const v = inp.value.trim(); if (!v) return false;
+  const known = Object.values(prestadores()).find(p => p.nome.toLowerCase() === v.toLowerCase()); const nome = known ? known.nome : v;
+  if (SF.editing){ SF.people = [nome]; } else if (!SF.people.includes(nome)) SF.people.push(nome);
+  inp.value = ""; renderPeople(); return true; }
+$("#s-pessoa").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === ","){ e.preventDefault(); addPerson(); } else if (e.key === "Backspace" && !e.target.value && SF.people.length && !SF.editing){ SF.people.pop(); renderPeople(); } });
+$("#s-pessoa").addEventListener("change", () => { if (Object.values(prestadores()).some(p => p.nome === $("#s-pessoa").value)) addPerson(); });
+$("#s-pessoa").addEventListener("input", preview);
+$("#s-people").addEventListener("click", e => { if (e.target.dataset.rm != null){ SF.people.splice(+e.target.dataset.rm, 1); renderPeople(); } else $("#s-pessoa").focus(); });
+function startEdit(it){ if (!it) return; SF.editing = it;
+  $("#s-data").value = it.data; $("#s-navio").value = it.navio || ""; $("#s-terminal").value = it.terminal || ""; $("#s-req").value = it.requisitante || "";
+  $("#s-funcao").value = it.funcao; $("#s-periodo").value = it.periodo; $("#s-dia").value = it.dia || "Normal"; $("#s-desc").value = it.descricao || "";
+  $("#s-valor").value = it.valor; $("#s-custo").value = it.custo; $("#s-fat").value = it.fat || "A FATURAR"; $("#s-pag").value = it.pag || "A PAGAR";
+  SF.people = [it.nome]; renderPeople();
+  $("#s-form-title").textContent = `Editando lançamento de ${it.nome} em ${fd(it.data)}`; $("#s-submit").textContent = "Salvar alterações"; $("#s-cancel").hidden = false;
+  $("#s-form").scrollIntoView({behavior:"smooth", block:"start"}); }
+function endEdit(){ SF.editing = null; SF.people = []; renderPeople(); $("#s-form-title").textContent = "Novo lançamento"; $("#s-submit").textContent = "Lançar"; $("#s-cancel").hidden = true; $("#s-pag").value = "A PAGAR"; $("#s-fat").value = "A FATURAR"; }
+$("#s-cancel").addEventListener("click", endEdit);
+$("#s-form").addEventListener("submit", async e => {
+  e.preventDefault(); if (!canWrite) return;
+  addPerson();
+  if (!SF.people.length){ toast("Adicione pelo menos um prestador."); $("#s-pessoa").focus(); return; }
+  const base = { data:$("#s-data").value, navio:$("#s-navio").value.trim().toUpperCase(), terminal:$("#s-terminal").value.trim().toUpperCase(), requisitante:$("#s-req").value.trim().toUpperCase(),
+    funcao:$("#s-funcao").value, periodo:$("#s-periodo").value, dia:$("#s-dia").value, descricao:$("#s-desc").value.trim(),
+    valor:+$("#s-valor").value || 0, custo:+$("#s-custo").value || 0, fat:$("#s-fat").value, pag:$("#s-pag").value };
+  if (base.pag === "PAGO") base.pagoEm = fridayOf(base.data);
+  if (isTon(base.navio)) base.valor = 0;
+  const btn = $("#s-submit"); btn.disabled = true;
+  try {
+    if (SF.editing){
+      const old = SF.editing; const it = {...base, nome:SF.people[0], id:old.id};
+      if (old.pagoEm && it.pag === "PAGO") it.pagoEm = old.pagoEm;
+      if (old.mes !== it.data.slice(0,7)) await merge("servicos", old.mes, {items:{[old.id]: null}});
+      await saveServItems([it]); toast("Lançamento atualizado."); endEdit();
+    } else {
+      const items = SF.people.map(nome => ({...base, nome, id:uid()}));
+      await saveServItems(items);
+      const pr = prestadores(); const novos = SF.people.filter(n => !Object.values(pr).some(p => p.nome.toLowerCase() === n.toLowerCase()));
+      if (novos.length) await merge("config", "prestadores", {items:Object.fromEntries(novos.map(n => [slug(n), {nome:n, tipo:"Avulso", ativo:true}]))});
+      toast(`${items.length} diária${items.length>1?"s":""} lançada${items.length>1?"s":""}.`);
+      SF.people = []; renderPeople();
+    }
+  } finally { btn.disabled = false; }
+});
+
+/* ---------- PAGAMENTOS ---------- */
+const PG = {unsel:new Set()};
+function rPagamentos(){
+  const inp = $("#pg-sexta"); if (!inp.value) inp.value = fridayOf(today());
+  const F = inp.value; const serv = allServ();
+  const pend = serv.filter(s => s.pag === "A PAGAR" && s.data <= F);
+  const depois = serv.filter(s => s.pag === "A PAGAR" && s.data > F);
+  const by = {}; for (const s of pend) (by[s.nome || "(sem nome)"] ||= []).push(s);
+  const nomes = Object.keys(by).sort((a,b) => sum(by[b], s=>s.custo) - sum(by[a], s=>s.custo));
+  const pr = prestadores(); const prBy = Object.fromEntries(Object.values(pr).map(p => [p.nome.toLowerCase(), p]));
+  const sel = nomes.filter(n => !PG.unsel.has(n));
+  const totSel = sum(sel.flatMap(n => by[n]), s => s.custo);
+  $("#pg-kpis").innerHTML = [
+    ["Total a pagar nesta sexta", R(sum(pend, s => s.custo)), `${pend.length} diárias`],
+    ["Selecionado", R(totSel), `${sel.length} de ${nomes.length} prestadores`],
+    ["Fica para depois", R(sum(depois, s => s.custo)), depois.length ? `${depois.length} diárias após ${fds(F)}` : "nada lançado depois"],
+  ].map(([l,v,s]) => `<div class="kpi"><div class="lbl">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+  $("#pg-all").checked = nomes.length && sel.length === nomes.length;
+  $("#pg-pay").disabled = !sel.length || !canWrite;
+  const open = new Set($$("#pg-list details[open]").map(d => d.dataset.nome));
+  $("#pg-list").innerHTML = nomes.length ? nomes.map(n => { const its = by[n].sort((a,b) => a.data.localeCompare(b.data)); const p = prBy[n.toLowerCase()] || {};
+    return `<details class="person" data-nome="${esc(n)}" ${open.has(n)?"open":""}><summary><input type="checkbox" data-pnome="${esc(n)}" ${PG.unsel.has(n)?"":"checked"} aria-label="Incluir ${esc(n)}">
+      <div><b>${esc(n)}</b> ${p.tipo ? `<span class="chip mute">${esc(p.tipo)}</span>` : ""}<div class="hint">${p.pix ? "PIX: " + esc(p.pix) : "PIX não cadastrado"}</div></div>
+      <span class="cnt muted">${its.length} diária${its.length>1?"s":""}</span><span class="tot">${R(sum(its, s => s.custo))}</span></summary>
+      <div class="det"><table><thead><tr><th>Data</th><th>Navio</th><th>Função</th><th>Período</th><th>Dia</th><th class="n">Valor</th></tr></thead><tbody>${its.map(s => `<tr><td class="num">${fd(s.data)}</td><td>${esc(s.navio)}</td><td>${esc(cap(s.funcao))}</td><td class="mono">${esc(s.periodo)}</td><td>${esc(s.dia)}</td><td class="n">${R(s.custo)}</td></tr>`).join("")}</tbody></table></div></details>`; }).join("")
+    : `<div class="empty">Nada a pagar até ${fd(F)}. Os serviços lançados como "a pagar" aparecem aqui.</div>`;
+  S.pgBy = by; S.pgSel = sel;
+  const hist = Object.entries(S.pagamentos).filter(([,p]) => p && p.data).map(([id,p]) => ({...p, id})).sort((a,b) => b.data.localeCompare(a.data) || (b.criadoEm||0) - (a.criadoEm||0));
+  $("#pg-hist").innerHTML = hist.length ? `<div class="tbl-wrap"><table><thead><tr><th>Sexta</th><th class="n">Prestadores</th><th class="n">Diárias</th><th class="n">Total</th><th></th></tr></thead><tbody>${
+    hist.map(h => `<tr><td class="num">${fd(h.data)}</td><td class="n">${Object.keys(h.pessoas||{}).length}</td><td class="n">${(h.itens||[]).length}</td><td class="n">${R(h.total)}</td><td class="act"><button class="btn sm" data-hver="${h.id}">Ver</button> <button class="btn sm danger" data-hundo="${h.id}">Desfazer</button></td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="empty">Os pagamentos que você fechar aqui ficam registrados nesta lista. Os pagamentos anteriores vindos da planilha aparecem como "Pago" na aba Serviços.</div>`;
+}
+$("#pg-sexta").addEventListener("change", e => { const v = e.target.value; if (v && parse(v).getDay() !== 5){ e.target.value = fridayOf(v); toast("Ajustado para a sexta-feira da semana."); } PG.unsel.clear(); rPagamentos(); });
+$("#pg-list").addEventListener("click", e => { if (e.target.matches("input[data-pnome]")) e.stopPropagation(); });
+$("#pg-list").addEventListener("change", e => { const n = e.target.dataset.pnome; if (n == null) return; e.target.checked ? PG.unsel.delete(n) : PG.unsel.add(n); rPagamentos(); });
+$("#pg-all").addEventListener("change", e => { PG.unsel.clear(); if (!e.target.checked) Object.keys(S.pgBy || {}).forEach(n => PG.unsel.add(n)); rPagamentos(); });
+$("#pg-copy").addEventListener("click", () => {
+  const F = $("#pg-sexta").value; const by = S.pgBy || {}; const pr = Object.fromEntries(Object.values(prestadores()).map(p => [p.nome.toLowerCase(), p]));
+  const lines = [`Pagamento 4Sides · sexta ${fd(F)}`, ""];
+  for (const n of S.pgSel || []){ const its = by[n]; const p = pr[n.toLowerCase()] || {};
+    lines.push(`${n}: ${its.length} diária${its.length>1?"s":""} = ${R(sum(its, s => s.custo))}${p.pix ? " · PIX " + p.pix : ""}`); }
+  lines.push("", `Total: ${R(sum((S.pgSel||[]).flatMap(n => by[n]), s => s.custo))}`);
+  copyText(lines.join("\n"));
+});
+async function copyText(t){ try { await navigator.clipboard.writeText(t); toast("Resumo copiado."); } catch { showDialog("Resumo do pagamento", `<textarea rows="14" id="cp-ta" readonly>${esc(t)}</textarea><p class="hint">Selecione o texto e copie.</p>`); setTimeout(() => $("#cp-ta")?.select(), 50); } }
+$("#pg-pay").addEventListener("click", async () => {
+  const b = $("#pg-pay"); const F = $("#pg-sexta").value; const items = (S.pgSel || []).flatMap(n => S.pgBy[n]); if (!items.length) return;
+  const total = sum(items, s => s.custo);
+  if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = `Confirmar ${R(total)}`; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Marcar como pago"; }, 4000); return; }
+  b.classList.remove("armed"); b.textContent = "Salvando…"; b.disabled = true;
+  try {
+    await patchServ(items, {pag:"PAGO", pagoEm:F});
+    let cx = null; if ($("#pg-caixa").checked) cx = await addCaixa({data:F, descricao:`Pagamento equipe · sexta ${fds(F)}`, entrada:0, saida:total, tipo:"Pagamento MO", obs:`${new Set(items.map(i=>i.nome)).size} prestadores`});
+    const pessoas = {}; for (const s of items) pessoas[s.nome] = (pessoas[s.nome] || 0) + (+s.custo || 0);
+    const id = F + "_" + uid();
+    await db.doc("pagamentos/" + id).set({data:F, total, pessoas, itens:items.map(s => s.mes + ":" + s.id), caixa: cx ? cx.ano + ":" + cx.id : null, criadoEm:Date.now()}); recarrega("pagamentos", id);
+    PG.unsel.clear(); toast(`Pagamento de ${R(total)} registrado.`);
+  } catch (e) { fail(e); } finally { b.textContent = "Marcar como pago"; b.disabled = false; }
+});
+$("#pg-hist").addEventListener("click", async e => {
+  const v = e.target.dataset.hver, u = e.target.dataset.hundo;
+  if (v){ const h = S.pagamentos[v]; showDialog(`Pagamento da sexta ${fd(h.data)}`, `<div class="tbl-wrap"><table><thead><tr><th>Prestador</th><th class="n">Valor</th></tr></thead><tbody>${Object.entries(h.pessoas||{}).sort((a,b)=>b[1]-a[1]).map(([n,t]) => `<tr><td>${esc(n)}</td><td class="n">${R(t)}</td></tr>`).join("")}</tbody><tfoot><tr><td>Total</td><td class="n">${R(h.total)}</td></tr></tfoot></table></div>`); }
+  if (u){ const b = e.target;
+    if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Confirmar"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Desfazer"; }, 3000); return; }
+    const h = S.pagamentos[u]; const list = (h.itens || []).map(x => { const [mes, id] = x.split(":"); return {mes, id}; });
+    try { await patchServ(list, {pag:"A PAGAR", pagoEm:null});
+      if (h.caixa){ const [ano, id] = h.caixa.split(":"); await merge("caixa", ano, {items:{[id]: null}}); }
+      await db.doc("pagamentos/" + u).delete(); recarrega("pagamentos", u, true); toast("Pagamento desfeito; as diárias voltaram para a pagar."); } catch (e) { fail(e); }
+  }
+});
+
+/* ---------- NAVIOS ---------- */
+function rNavios(){
+  const ns = navioStats(); const f = $("#n-filtro").value;
+  const rows = (f === "pend" ? ns.filter(n => n.status !== "ok") : ns).filter(n => !n.ton);
+  const tons = (f === "pend" ? ns.filter(n => n.status !== "ok") : ns).filter(n => n.ton);
+  $("#n-kpis").innerHTML = [
+    ["A faturar", R(sum(ns.filter(n => n.status !== "operacao"), n => n.aFaturar))], ["Tonelagem em operação", R(sum(ns.filter(n => n.status === "operacao"), n => n.bruto))], ["A receber", R(sum(ns, n => n.aReceber))],
+    ["Total faturado", R(sum(ns, n => n.faturado))], ["Lucro estimado", R(sum(ns, n => n.lucro))],
+  ].map(([l,v]) => `<div class="kpi"><div class="lbl">${l}</div><div class="v">${v}</div></div>`).join("");
+  const nf = v => (+v || 0).toLocaleString("pt-BR", {maximumFractionDigits:2});
+  $("#n-ton").innerHTML = tons.length ? `<table><thead><tr><th>Navio</th><th>Período</th><th>Situação</th><th class="n">Toneladas</th><th class="n">R$/t</th><th class="n">Contratado</th><th class="n">Faturado</th><th class="n">A receber</th><th class="n">Diárias equipe</th><th class="n">Outros custos</th><th class="n">Resultado</th><th class="n">Margem</th></tr></thead><tbody>${
+    tons.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td><b>${esc(n.nome)}</b></td><td class="num muted">${n.ini ? fds(n.ini) + (n.fim !== n.ini ? "–" + fd(n.fim) : "/" + n.ini.slice(0,4)) : "–"}</td><td>${chip(n.status)}</td>
+      <td class="n">${n.toneladas ? nf(n.toneladas) : '<span class="muted">definir</span>'}</td><td class="n">${n.precoTon ? R(n.precoTon) : "–"}</td><td class="n">${R(n.bruto)}</td><td class="n">${R(n.faturado)}</td><td class="n">${n.aReceber > .5 ? R(n.aReceber) : "–"}</td>
+      <td class="n">${R(n.custo)}<div class="hint">${n.nServ} diárias${n.aPagar ? " · " + R(n.aPagar) + " a pagar" : ""}</div></td><td class="n">${R(n.outros)}</td>
+      <td class="n" style="color:${n.lucro < 0 ? "var(--bad)" : "var(--good)"}"><b>${R(n.lucro)}</b></td><td class="n">${n.margem == null ? "–" : Math.round(n.margem * 100) + "%"}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">Nenhum navio por tonelagem${f === "pend" ? " com pendência" : ""}. Use "Novo navio por tonelagem" ou abra um navio e mude a modalidade.</div>`;
+  $("#n-table").innerHTML = rows.length ? `<table><thead><tr><th>Navio</th><th>Período</th><th>Situação</th><th class="n">Serviços</th><th class="n">Faturado</th><th class="n">A faturar</th><th class="n">A receber</th><th class="n">Custo MO</th><th class="n">Lucro est.</th></tr></thead><tbody>${
+    rows.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td><b>${esc(n.nome)}</b></td><td class="num muted">${n.ini ? fds(n.ini) + (n.fim !== n.ini ? "–" + fd(n.fim) : "/" + n.ini.slice(0,4)) : "–"}</td><td>${chip(n.status)}</td><td class="n">${R(n.bruto)}</td><td class="n">${R(n.faturado)}</td><td class="n">${n.aFaturar > .5 ? R(n.aFaturar) : "–"}</td><td class="n">${n.aReceber > .5 ? R(n.aReceber) : "–"}</td><td class="n">${R(n.custo)}</td><td class="n">${R(n.lucro)}</td></tr>`).join("")}</tbody>
+    <tfoot><tr><td colspan="3">${rows.length} navios</td><td class="n">${R(sum(rows,n=>n.bruto))}</td><td class="n">${R(sum(rows,n=>n.faturado))}</td><td class="n">${R(sum(rows,n=>n.aFaturar))}</td><td class="n">${R(sum(rows,n=>n.aReceber))}</td><td class="n">${R(sum(rows,n=>n.custo))}</td><td class="n">${R(sum(rows,n=>n.lucro))}</td></tr></tfoot></table>`
+    : `<div class="empty">Nenhum navio com pendência. Escolha "Todos" para ver o histórico.</div>`;
+  if ($("#dlg").open && S.dlgNavio) openNavio(S.dlgNavio, true);
+}
+$("#n-filtro").addEventListener("change", rNavios);
+$("#n-novo").addEventListener("click", () => {
+  showDialog("Novo navio por tonelagem", `<form class="f" id="nn-form" autocomplete="off">
+    <div class="fld"><label for="nn-nome">Navio</label><input id="nn-nome" list="dl-navios" required></div>
+    <div class="fld"><label for="nn-ton">Toneladas</label><input type="number" step="0.001" id="nn-ton" placeholder="pode definir depois"></div>
+    <div class="fld"><label for="nn-preco">Preço por tonelada</label><input type="number" step="0.0001" id="nn-preco"></div>
+    <div class="fld"><button class="btn pri" type="submit">Criar</button></div></form>
+    <p class="hint">Depois é só lançar as diárias da equipe normalmente na aba Serviços com este navio. Elas entram como custo, sem cobrança por diária.</p>`);
+  $("#nn-form").onsubmit = async e => { e.preventDefault(); const nome = $("#nn-nome").value.trim().toUpperCase(); if (!nome) return;
+    const ex = Object.entries(naviosCfg()).find(([,v]) => v.nome === nome); const key = ex ? ex[0] : slug(nome);
+    await merge("config", "navios", {items:{[key]:{nome, modalidade:"tonelagem", toneladas:+$("#nn-ton").value || 0, precoTon:+$("#nn-preco").value || 0}}}, {items:{}});
+    toast(`${nome} cadastrado por tonelagem.`); S.dlgNavio = nome; setTimeout(() => openNavio(nome, true), 300); };
+});
+function openNavio(nome, refresh){
+  const n = navioStats().find(x => x.nome === nome); if (!n) return; S.dlgNavio = nome; const key = n.key || slug(nome);
+  const serv = allServ().filter(s => s.navio === nome);
+  const porFunc = {}; for (const s of serv){ const k = cap(s.funcao) + " " + s.periodo + (s.dia !== "Normal" ? " (" + s.dia + ")" : ""); const o = porFunc[k] ||= {q:0,v:0,c:0}; o.q++; o.v += +s.valor||0; o.c += +s.custo||0; }
+  const body = `
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">${n.ton ? "Contratado (tonelagem)" : "Serviços"}</div><div class="v">${R(n.bruto)}</div><div class="s">${n.ton ? (n.toneladas ? n.toneladas.toLocaleString("pt-BR") + " t × " + R(n.precoTon) + (n.adicional ? " + " + R(n.adicional) : "") : "defina toneladas e preço") : n.nServ + " diárias"}</div></div>
+      <div class="kpi"><div class="lbl">Faturado</div><div class="v">${R(n.faturado)}</div><div class="s">${n.aFaturar > .5 ? "falta " + R(n.aFaturar) : "tudo faturado"}</div></div>
+      <div class="kpi"><div class="lbl">Custos</div><div class="v">${R(n.custoTotal)}</div><div class="s">equipe ${R(n.custo)} (${n.nServ} diárias) · outros ${R(n.outros)}</div></div>
+      <div class="kpi"><div class="lbl">${n.ton && !n.finalizado ? "Resultado parcial" : "Resultado"}</div><div class="v" style="color:${n.lucro < 0 ? "var(--bad)" : "var(--good)"}">${R(n.lucro)}</div><div class="s">imposto ${imposto()}%${n.margem != null ? " · margem " + Math.round(n.margem*100) + "%" : ""} · recebido ${R(n.recebido)}</div></div>
+    </div>
+    <div><h3 style="margin-bottom:8px">Forma de cobrança</h3>
+      <form class="f" id="mod-form" autocomplete="off">
+        <div class="fld"><label for="mod-tipo">Modalidade</label><select id="mod-tipo"><option value="diaria" ${n.ton ? "" : "selected"}>Por diária</option><option value="tonelagem" ${n.ton ? "selected" : ""}>Por tonelagem</option></select></div>
+        <div class="fld" data-ton><label for="mod-ton">Toneladas</label><input type="number" step="0.001" id="mod-ton" value="${n.toneladas || ""}"></div>
+        <div class="fld" data-ton><label for="mod-preco">Preço por tonelada</label><input type="number" step="0.0001" id="mod-preco" value="${n.precoTon || ""}"></div>
+        <div class="fld" data-ton><label for="mod-adic">Adicional fixo</label><input type="number" step="0.01" id="mod-adic" value="${n.adicional || ""}"></div>
+        <div class="fld" data-ton><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="mod-fim" ${n.finalizado ? "checked" : ""}> serviço finalizado</label></div>
+        <div class="fld"><button class="btn" type="submit">Salvar</button></div>
+      </form>
+    </div>
+    <div><h3 style="margin-bottom:8px">Outros custos do navio</h3>
+      ${n.custos.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>${n.custos.sort((a,b)=>(a.data||"").localeCompare(b.data||"")).map(c => `<tr><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}</td><td class="n">${R(c.valor)}</td><td class="act"><button class="btn sm danger" data-cudel="${c.id}">Excluir</button></td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${R(n.outros)}</td><td></td></tr></tfoot></table></div>` : `<p class="muted">Nenhum custo extra lançado. Ex.: alimentação, transporte, EPI, aluguel de equipamento.</p>`}
+      <form class="f" id="cu-form" style="margin-top:12px" autocomplete="off">
+        <div class="fld"><label for="cu-data">Data</label><input type="date" id="cu-data" value="${today()}" required></div>
+        <div class="fld" style="grid-column:span 2"><label for="cu-desc">Descrição</label><input id="cu-desc" required placeholder="Ex.: Alimentação equipe"></div>
+        <div class="fld"><label for="cu-valor">Valor</label><input type="number" step="0.01" min="0" id="cu-valor" required></div>
+        <div class="fld"><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="cu-caixa" checked> lançar saída no caixa</label></div>
+        <div class="fld"><button class="btn pri" type="submit">Adicionar custo</button></div>
+      </form>
+    </div>
+    <div><h3 style="margin-bottom:8px">Notas fiscais</h3>
+      ${n.faturas.length ? `<div class="tbl-wrap"><table><thead><tr><th>NF</th><th>Emissão</th><th>Cliente</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody>${n.faturas.sort((a,b)=>(a.data||"").localeCompare(b.data||"")).map(f => fatRow(f)).join("")}</tbody></table></div>` : `<p class="muted">Nenhuma nota emitida ainda.</p>`}
+      <label class="row hint" style="margin-top:8px"><input type="checkbox" id="nf-caixa" checked> ao marcar "Recebi", lançar entrada no caixa</label>
+    </div>
+    <div class="panel" style="background:var(--surface-2)"><h3 style="margin-bottom:8px">Faturar este navio</h3>
+      ${fatFormHtml(n, serv)}
+    </div>
+    <div><h3 style="margin-bottom:8px">Serviços por função</h3>
+      <div class="tbl-wrap"><table><thead><tr><th>Função / período</th><th class="n">Qtd</th><th class="n">Cobrado</th><th class="n">Custo</th></tr></thead><tbody>${Object.entries(porFunc).sort((a,b)=>b[1].v-a[1].v).map(([k,o]) => `<tr><td>${esc(k)}</td><td class="n">${o.q}</td><td class="n">${R(o.v)}</td><td class="n">${R(o.c)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nenhum serviço lançado para este navio.</td></tr>`}</tbody></table></div>
+      <p style="margin-top:8px"><a href="#servicos" id="nv-ver">Ver lançamentos deste navio</a></p>
+    </div>`;
+  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
+  else showDialog(nome, body);
+  $$("#nf-form input, #nf-form textarea, #nf-form select, #cu-form input").forEach(el => el.addEventListener("input", () => el.dataset.dirty = "1"));
+  $("#nv-ver").onclick = () => { $("#dlg").close(); S.fMesInit = true; $("#f-mes").value = ""; setOpts("#f-navio", [["",""],[nome,nome]]); $("#f-navio").value = nome; };
+  const togTon = () => $$("#mod-form [data-ton]").forEach(el => el.hidden = $("#mod-tipo").value !== "tonelagem");
+  togTon(); $("#mod-tipo").onchange = togTon;
+  $("#mod-form").onsubmit = async e => { e.preventDefault(); if (!canWrite) return;
+    const ton = $("#mod-tipo").value === "tonelagem";
+    await merge("config", "navios", {items:{[key]:{nome, modalidade:ton ? "tonelagem" : "diaria", toneladas:+$("#mod-ton").value || 0, precoTon:+$("#mod-preco").value || 0, adicional:+$("#mod-adic").value || 0, finalizado:$("#mod-fim").checked}}}, {items:{}});
+    if (ton){ const its = serv.filter(s => +s.valor); if (its.length) await patchServ(its, {valor:0}); }
+    toast(ton ? "Navio salvo como cobrança por tonelagem." : "Navio salvo como cobrança por diária.");
+    if (!ton && n.ton) toast("Navio voltou para diária. Os lançamentos antigos estão com valor cobrado zero; edite-os se precisar.");
+  };
+  $("#cu-form").onsubmit = async e => { e.preventDefault(); if (!canWrite) return;
+    const c = {data:$("#cu-data").value, descricao:$("#cu-desc").value.trim(), valor:+$("#cu-valor").value || 0};
+    if ($("#cu-caixa").checked){ const cx = await addCaixa({data:c.data, descricao:nome + " · " + c.descricao, entrada:0, saida:c.valor, tipo:"Custo navio"}); c.caixa = cx.ano + ":" + cx.id; }
+    await merge("config", "navios", {items:{[key]:{nome, custos:{[uid()]:c}}}}, {items:{}});
+    $("#cu-desc").value = ""; $("#cu-valor").value = ""; toast("Custo lançado."); };
+  bindFatForm(n, key, serv);
+  $("#dlg-b").onclick = async e => {
+    const t = e.target.dataset;
+    if (t.nfact){ await fatAction(t.nfact, t.fid, n, key, serv, e.target); return; }
+    if (t.cudel){ if (!e.target.classList.contains("armed")){ e.target.classList.add("armed"); e.target.textContent = "Confirmar"; return; }
+      const c = n.custos.find(x => x.id === t.cudel);
+      await merge("config", "navios", {items:{[key]:{custos:{[t.cudel]: null}}}});
+      if (c?.caixa){ const [ano, id] = c.caixa.split(":"); await merge("caixa", ano, {items:{[id]: null}}); }
+      toast("Custo excluído."); return; }
+    const fid = t.nfrec || t.nfunrec || t.nfdel; if (!fid) return;
+    const f = n.faturas.find(x => x.id === fid);
+    if (t.nfdel){ if (!e.target.classList.contains("armed")){ e.target.classList.add("armed"); e.target.textContent = "Confirmar"; return; }
+      await merge("config", "navios", {items:{[key]:{faturas:{[fid]: null}}}}); toast("Nota excluída."); }
+    if (t.nfrec){ const d = today(); await merge("config", "navios", {items:{[key]:{faturas:{[fid]:{recebido:true, recebidoEm:d}}}}});
+      if ($("#nf-caixa").checked) await addCaixa({data:d, descricao:"Rec. " + nome, entrada:+f.valor, saida:0, tipo:"Recebido", obs:f.nf ? "NF " + f.nf : ""});
+      toast("Recebimento registrado."); }
+    if (t.nfunrec){ await merge("config", "navios", {items:{[key]:{faturas:{[fid]:{recebido:false, recebidoEm:null}}}}}); toast("Nota reaberta. Se lançou no caixa, ajuste lá também."); }
+  };
+}
+
+/* ---------- NFS-e (emissor local no PC) ---------- */
+// O emissor roda no PC que tem o certificado, como um pequeno servidor local (só aceita este site e o código pareado)
+const EMISSOR = "http://127.0.0.1:8770";
+const lsGet = k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const mcp = {
+  async callTool(_srv, name, args){
+    let resp;
+    try { resp = await fetch(EMISSOR + "/tool/" + name, {method:"POST", headers:{"content-type":"application/json", "x-emissor-token":lsGet("fat_emissor_token")}, body:JSON.stringify(args || {})}); }
+    catch (e) { throw {code:"server_not_connected", message:"Emissor não encontrado neste computador."}; }
+    const j = await resp.json().catch(() => ({}));
+    if (resp.status === 401) throw {code:"token", message:j.mensagem || "Código do emissor inválido."};
+    if (!j.ok) throw {code:j.erro === "tool_error" ? "tool_error" : "erro", message:j.mensagem || j.erro || ("HTTP " + resp.status), result:{structuredContent:{erros:[{codigo:"EMISSOR", descricao:j.mensagem || j.erro}]}}};
+    return {payload:j.payload};
+  }
+};
+S.emissor = {estado:"verificando"};
+async function checkEmissor(){
+  S.emissor = {estado:"verificando"}; schedule();
+  try { const r = await mcp.callTool(EMISSOR, "status_emissor", {}); S.emissor = {estado:"ok", ...(r.payload || {})}; }
+  catch (e) { S.emissor = {estado: e?.code === "server_not_connected" ? "desconectado" : e?.code === "token" ? "token" : "erro", codigo:e?.code, msg:e?.message}; }
+  schedule();
+}
+document.addEventListener("submit", e => { if (e.target.id !== "em-form") return; e.preventDefault();
+  const t = $("#em-token").value.trim(); if (!t){ toast("Cole o código do emissor."); return; }
+  lsSet("fat_emissor_token", t); $("#em-token").value = ""; toast("Código salvo neste navegador."); checkEmissor(); });
+const emissorOk = () => S.emissor.estado === "ok" && S.emissor.certificado && !S.emissor.certificado.erro;
+const prodArmado = () => (S.emArmadoAte || 0) > Date.now();
+function emissorHtml(){
+  const e = S.emissor;
+  if (e.estado === "verificando") return `<span class="chip mute">Verificando emissor…</span>`;
+  if (e.estado === "ok"){ const c = e.certificado || {};
+    return `<span class="chip ${c.erro ? "bad" : "good"}">${c.erro ? esc(c.erro) : "Emissor conectado · certificado até " + fd(c.validade)}</span>
+      <span class="chip ${e.ambiente === "producao" ? "warn" : "info"}">${e.ambiente === "producao" ? "Produção (notas valem)" : "Homologação (notas de teste)"}</span>
+      <button class="btn sm${prodArmado() ? " armed" : ""}" data-em="amb" ${S.emTrocando ? "disabled" : ""}>${S.emTrocando ? "Mudando…" : e.ambiente === "producao" ? "Voltar para homologação" : prodArmado() ? "Confirmar: notas passam a valer" : "Passar para produção"}</button>
+      <button class="btn sm" data-em="check">Verificar</button>`; }
+  const why = e.estado === "desconectado" ? "Emissor não encontrado neste computador. A nota só é emitida no PC com o certificado e o emissor instalado." : e.estado === "token" ? "Emissor encontrado, mas falta parear: cole o código do emissor abaixo." : "Emissor não respondeu" + (e.msg ? ": " + esc(e.msg) : ".");
+  return `<span class="chip bad">${why}</span> <button class="btn sm" data-em="check">Tentar de novo</button>`;
+}
+document.addEventListener("click", async e => {
+  const a = e.target.dataset?.em; if (!a) return;
+  if (a === "check") return checkEmissor();
+  if (a === "amb"){ if (S.emTrocando) return; const novo = S.emissor.ambiente === "producao" ? "homologacao" : "producao";
+    // A confirmação fica no estado (e não no botão), porque a tela pode ser redesenhada entre os dois cliques
+    if (novo === "producao" && !prodArmado()){ S.emArmadoAte = Date.now() + 10000; schedule(); setTimeout(schedule, 10100); return; }
+    S.emArmadoAte = 0; S.emTrocando = true; schedule();
+    try {
+      const r = await mcp.callTool(EMISSOR, "configurar_emissor", {ambiente:novo}, {cache:false}); const p = r.payload || {};
+      if (p.ambiente !== novo) throw {message: (p.erros && p.erros[0]?.descricao) || "o emissor continuou em " + (p.ambiente || "?")};
+      toast(novo === "producao" ? "Emissor em produção. As próximas notas são válidas." : "Emissor em homologação.");
+    } catch (er) { toast("Não foi possível mudar o ambiente: " + (er?.message || er?.code)); }
+    S.emTrocando = false; checkEmissor(); }
+});
+
+const FSTAT = {emitida:["good","Emitida"], teste:["info","Teste (homologação)"], emitindo:["warn","Emitindo…"], verificar:["warn","Verificar"], erro:["bad","Rejeitada"], cancelada:["mute","Cancelada"], manual:["good","Registrada"]};
+function fatRow(f){
+  const st = f.status || "manual"; const [c, t] = FSTAT[st] || FSTAT.manual;
+  const rec = fatValida(f) ? (f.recebido ? `<span class="chip good">Recebida ${fd(f.recebidoEm)}</span>` : '<span class="chip info">A receber</span>') : "";
+  const b = (act, label, cls = "") => `<button class="btn sm ${cls}" data-nfact="${act}" data-fid="${f.id}">${label}</button>`;
+  let acts = "";
+  if (st === "emitida" || st === "teste") acts += (f.chave ? `<a class="btn sm" href="https://www.nfse.gov.br/ConsultaPublica/?tpc=1&amp;chave=${esc(f.chave)}" target="_blank" rel="noopener">Ver nota</a>` + b("pdf", "PDF") : "") + (st === "emitida" ? (f.recebido ? b("unrec", "Reabrir") : b("rec", "Recebi")) : "") + (f.chave ? b("cancel", "Cancelar NFS-e", "danger") : "");
+  else if (st === "manual") acts += (f.recebido ? b("unrec", "Reabrir") : b("rec", "Recebi")) + b("del", "Excluir", "danger");
+  else if (st === "erro" || st === "verificar") acts += b("retry", st === "erro" ? "Tentar de novo" : "Verificar emissão") + b("del", "Descartar", "danger");
+  else if (st === "cancelada") acts += b("del", "Remover da lista", "danger");
+  return `<tr><td>${esc(f.nf) || '<span class="muted">–</span>'}${f.chave ? `<div class="hint mono" title="Chave de acesso">${esc(f.chave.slice(0,10))}…</div>` : ""}</td><td class="num">${fd(f.data)}</td><td>${esc(f.tomador?.nome || "")}</td><td class="n">${R(f.valor)}</td>
+    <td><span class="chip ${c}">${t}</span> ${rec}${f.erro ? `<div class="hint" style="color:var(--bad);max-width:40ch">${esc(f.erro)}</div>` : ""}</td><td class="act">${acts}</td></tr>`;
+}
+function descPadrao(n, serv){
+  const tpl = fiscal().servico?.descricao || "Prestação de serviços portuários de movimentação de carga no navio {navio}, período de {inicio} a {fim}.{toneladas}";
+  const por = {}; for (const s of serv){ const k = cap(s.funcao) + " " + s.periodo; por[k] = (por[k] || 0) + 1; }
+  const servicos = serv.length ? serv.length + " diárias (" + Object.entries(por).map(([k,q]) => q + " " + k).join(", ") + ")" : "";
+  const toneladas = n.ton && n.toneladas ? ` Tonelagem: ${n.toneladas.toLocaleString("pt-BR")} t × ${R(n.precoTon)}/t${n.adicional ? " + adicional " + R(n.adicional) : ""}.` : "";
+  return tpl.replace(/\{navio\}/g, n.nome).replace(/\{inicio\}/g, fd(n.ini)).replace(/\{fim\}/g, fd(n.fim)).replace(/\{servicos\}/g, servicos).replace(/\{toneladas\}/g, toneladas).trim();
+}
+function fatFormHtml(n, serv){
+  const tms = Object.entries(tomadores()); const fx = fiscal(); const falta = fiscalFaltando();
+  const ultimo = Object.values(naviosCfg()).find(c => c.nome === n.nome)?.tomador;
+  return `<form class="f" id="nf-form" autocomplete="off">
+    <div class="fld" style="grid-column:span 2"><label for="nf-tom">Cliente (tomador)</label><select id="nf-tom">${tms.length ? tms.map(([k,t]) => `<option value="${k}" ${k === ultimo ? "selected" : ""}>${esc(t.nome)} · ${fmtCnpj(t.cnpj)}</option>`).join("") : `<option value="">Cadastre o cliente em Cadastros</option>`}</select></div>
+    <div class="fld"><label for="nf-comp">Competência</label><input type="date" id="nf-comp" value="${n.fim || today()}" required></div>
+    <div class="fld"><label for="nf-valor">Valor da nota</label><input type="number" step="0.01" id="nf-valor" value="${n.aFaturar > .5 ? n.aFaturar.toFixed(2) : ""}" required></div>
+    <div class="fld wide"><label for="nf-desc">Descrição do serviço na nota</label><textarea id="nf-desc" rows="3">${esc(descPadrao(n, serv))}</textarea></div>
+    <div class="fld wide row">
+      <button class="btn pri" type="submit" id="nf-emit" ${emissorOk() && !falta.length && tms.length ? "" : "disabled"}>Emitir NFS-e${S.emissor.ambiente === "producao" ? "" : " de teste"}</button>
+      <span class="hint">${falta.length ? "Para emitir, preencha em Cadastros: " + falta.join(", ") + "." : !emissorOk() ? "Emissor do PC não conectado." : S.emissor.ambiente === "producao" ? `Será emitida em produção com ISS ${fx.servico?.aliqISS ?? "?"}% · código ${esc(fx.servico?.cTribNac)}.` : "Ambiente de homologação: a nota é só de teste e não conta como faturada."}</span>
+    </div>
+    <details class="fld wide"><summary class="hint" style="cursor:pointer">Nota já emitida fora do sistema? Registrar manualmente</summary>
+      <div class="row" style="margin-top:8px"><div class="fld"><label for="nf-num">Nº da NF</label><input id="nf-num"></div><div class="fld"><label for="nf-data">Emissão</label><input type="date" id="nf-data" value="${today()}"></div><button class="btn" type="button" id="nf-manual">Registrar NF</button></div>
+    </details>
+  </form>`;
+}
+function fiscalFaltando(){
+  const f = fiscal(), p = f.prestador || {}, s = f.servico || {}; const m = [];
+  if (digits(p.cnpj).length !== 14) m.push("CNPJ"); if (digits(p.cMun).length !== 7) m.push("código IBGE do município");
+  if (digits(s.cTribNac).length !== 6) m.push("código de tributação nacional"); const vazio = v => v == null || v === "";
+  // No Simples com ISS pelo DAS e não retido a alíquota não vai na nota
+  const precisaAliq = (s.retido ?? "1") != "1" || (p.regime ?? "3") != "3" || (p.apur ?? "1") != "1";
+  if (precisaAliq && vazio(s.aliqISS)) m.push("alíquota ISS");
+  if ((p.regime ?? "3") == "3" && vazio(s.pTotTribSN)) m.push("% de tributos do Simples");
+  return m;
+}
+function bindFatForm(n, key, serv){
+  const tomSel = () => { const k = $("#nf-tom").value; return k ? {k, ...tomadores()[k]} : null; };
+  $("#nf-manual").onclick = async () => { if (!canWrite) return; const t = tomSel();
+    const fid = uid(); await merge("config", "navios", {items:{[key]:{nome, faturas:{[fid]:{status:"manual", nf:$("#nf-num").value.trim(), data:$("#nf-data").value || today(), valor:+$("#nf-valor").value || 0, recebido:false, tomador:t ? {cnpj:t.cnpj, nome:t.nome} : null}}}}}, {items:{}});
+    await marcarFaturado(serv); toast("Nota registrada."); };
+  const nome = n.nome;
+  $("#nf-form").onsubmit = async e => { e.preventDefault(); if (!canWrite || !emissorOk()) return;
+    const t = tomSel(); if (!t){ toast("Escolha o cliente."); return; }
+    const valor = +$("#nf-valor").value; if (!(valor > 0)){ toast("Informe o valor da nota."); return; }
+    const b = $("#nf-emit");
+    if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = `Confirmar emissão de ${R(valor)} para ${t.nome}`; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Emitir NFS-e" + (S.emissor.ambiente === "producao" ? "" : " de teste"); }, 6000); return; }
+    b.disabled = true; b.textContent = "Emitindo…";
+    const fid = uid();
+    const req = montarPedido(fid, t, valor, $("#nf-comp").value, $("#nf-desc").value.trim());
+    await merge("config", "navios", {items:{[key]:{nome, tomador:t.k, faturas:{[fid]:{status:"emitindo", data:today(), valor, recebido:false, tomador:{cnpj:t.cnpj, nome:t.nome}, descricao:req.servico.descricao, competencia:req.competencia, pedido:req}}}}}, {items:{}});
+    await enviarEmissao(key, fid, req, serv);
+  };
+}
+function montarPedido(fid, t, valor, competencia, descricao){
+  const f = fiscal(), p = f.prestador || {}, s = f.servico || {};
+  return { idFatura:fid, competencia,
+    prestador:{cnpj:digits(p.cnpj), im:digits(p.im), cMun:digits(p.cMun), opSimpNac:+p.regime || 3, regApTribSN:+p.apur || 1},
+    tomador:{cnpj:digits(t.cnpj), nome:t.nome, email:t.email || "", ...(t.end && t.end.CEP ? {end:t.end} : {})},
+    servico:{cLocPrestacao:digits(s.cLocPrestacao || p.cMun), cTribNac:digits(s.cTribNac), cTribMun:digits(s.cTribMun), cNBS:digits(s.cNBS), descricao},
+    valores:{vServ:+valor.toFixed(2), tpRetISSQN:+s.retido || 1, pAliq:+s.aliqISS || 0, pTotTribSN:s.pTotTribSN === "" || s.pTotTribSN == null ? null : +s.pTotTribSN} };
+}
+async function enviarEmissao(key, fid, req, serv){
+  const upd = patch => merge("config", "navios", {items:{[key]:{faturas:{[fid]:patch}}}});
+  try {
+    const r = await mcp.callTool(EMISSOR, "emitir_nfse", req, {cache:false}); const p = r.payload || {};
+    if (p.ok){ const prod = p.ambiente === "producao";
+      await upd({status:prod ? "emitida" : "teste", chave:p.chaveAcesso, nf:p.nNFSe ? String(p.nNFSe) : "", nDPS:p.nDPS, ambiente:p.ambiente, data:(p.dhProc || today()).slice(0,10), erro:null, pedido:null});
+      if (prod) await marcarFaturado(serv);
+      toast(prod ? `NFS-e ${p.nNFSe || ""} emitida.` : "Nota de teste emitida na homologação.");
+    } else await upd({status:"erro", erro:errosTxt(p.erros) || "A Receita recusou a nota."});
+  } catch (e) {
+    if (e?.code === "tool_error") await upd({status:"erro", erro:errosTxt(e.result?.structuredContent?.erros) || e.message});
+    else if (e?.code === "cancelled" || e?.code === "approval_required") await upd({status:"erro", erro:"Emissão não autorizada no app. Nada foi enviado."});
+    else await upd({status:"verificar", erro:"Sem resposta do emissor. A nota pode ter sido emitida: clique em Verificar emissão antes de emitir outra."});
+  }
+}
+const errosTxt = es => Array.isArray(es) ? es.map(x => [x.codigo || x.Codigo, x.descricao || x.Descricao, x.complemento || x.Complemento].filter(Boolean).join(" · ")).join(" | ") : "";
+async function marcarFaturado(serv){ const its = serv.filter(s => s.fat !== "FATURADO"); if (its.length) await patchServ(its, {fat:"FATURADO"}); }
+async function fatAction(act, fid, n, key, serv, btn){
+  const f = n.faturas.find(x => x.id === fid); if (!f) return;
+  const arm = label => { if (btn.classList.contains("armed")) return false; btn.classList.add("armed"); btn.textContent = label; setTimeout(() => btn.isConnected && btn.classList.remove("armed"), 5000); return true; };
+  const upd = patch => merge("config", "navios", {items:{[key]:{faturas:{[fid]:patch}}}});
+  if (act === "rec"){ const d = today(); await upd({recebido:true, recebidoEm:d});
+    if ($("#nf-caixa")?.checked) await addCaixa({data:d, descricao:"Rec. " + n.nome, entrada:+f.valor, saida:0, tipo:"Recebido", obs:f.nf ? "NF " + f.nf : ""});
+    toast("Recebimento registrado."); }
+  if (act === "unrec"){ await upd({recebido:false, recebidoEm:null}); toast("Nota reaberta. Se lançou no caixa, ajuste lá também."); }
+  if (act === "del"){ if (arm("Confirmar")) return; await upd(null); toast("Removida da lista."); }
+  if (act === "retry"){ if (!emissorOk()){ toast("Emissor do PC não conectado."); return; } if (!f.pedido){ toast("Pedido original não encontrado. Descarte e emita de novo."); return; }
+    btn.disabled = true; btn.textContent = "Enviando…"; await upd({status:"emitindo", erro:null}); await enviarEmissao(key, fid, f.pedido, serv); }
+  if (act === "pdf"){ if (!emissorOk()){ toast("Emissor do PC não conectado."); return; }
+    btn.disabled = true; btn.textContent = "Baixando…";
+    try { const r = await mcp.callTool(EMISSOR, "baixar_danfse", {chaveAcesso:f.chave, ambiente:f.ambiente}, {cache:false}); const p = r.payload || {};
+      if (!p.ok){ toast("A Receita não entrega mais o PDF pela API. Use \"Ver nota\" para abrir e imprimir na Consulta Pública."); return; }
+      if (downloads && p.pdfBase64){ const bin = Uint8Array.from(atob(p.pdfBase64), c => c.charCodeAt(0)); await downloads.save({filename:`NFSe-${f.nf || f.chave}-${n.nome.replace(/\W+/g,"_")}.pdf`, data:bin}); }
+      toast(p.arquivo ? "PDF salvo também em " + p.arquivo : "PDF baixado."); }
+    catch (e) { if (e?.code !== "declined") toast("Não foi possível baixar o PDF: " + (e?.message || e?.code)); }
+    finally { btn.disabled = false; btn.textContent = "PDF"; } }
+  if (act === "cancel"){
+    showDialog("Cancelar NFS-e " + (f.nf || ""), `<form class="f" id="cx-form"><div class="fld"><label for="cx-mot">Motivo</label><select id="cx-mot"><option value="1">Erro na emissão</option><option value="2">Serviço não prestado</option><option value="9">Outros</option></select></div>
+      <div class="fld wide"><label for="cx-txt">Justificativa (mín. 15 caracteres)</label><textarea id="cx-txt" rows="2" minlength="15" required></textarea></div>
+      <div class="fld"><button class="btn danger armed" type="submit">Cancelar a nota ${esc(f.nf || "")}</button></div></form><p class="hint">O cancelamento é enviado à Receita e não pode ser desfeito. Algumas prefeituras só aceitam cancelamento dentro de um prazo.</p>`);
+    $("#cx-form").onsubmit = async e => { e.preventDefault(); const sb = e.target.querySelector("button"); sb.disabled = true; sb.textContent = "Enviando…";
+      try { const r = await mcp.callTool(EMISSOR, "cancelar_nfse", {chaveAcesso:f.chave, ambiente:f.ambiente, cMotivo:+$("#cx-mot").value, motivo:$("#cx-txt").value.trim(), cnpj:digits(fiscal().prestador?.cnpj)}, {cache:false}); const p = r.payload || {};
+        if (p.ok){ await upd({status:"cancelada", canceladaEm:today()}); toast("NFS-e cancelada."); $("#dlg").close(); setTimeout(() => openNavio(n.nome), 300); }
+        else { toast("Cancelamento recusado: " + errosTxt(p.erros)); sb.disabled = false; sb.textContent = "Tentar de novo"; } }
+      catch (er) { toast("Cancelamento não confirmado: " + (er?.message || er?.code) + ". Confira no portal antes de tentar de novo."); sb.disabled = false; sb.textContent = "Tentar de novo"; } };
+  }
+}
+
+/* ---------- CAIXA ---------- */
+function rCaixa(){
+  if (!$("#c-data").value) $("#c-data").value = today();
+  const all = allCaixa(); let saldo = 0; for (const c of all){ saldo += (+c.entrada||0) - (+c.saida||0); c.saldo = saldo; }
+  const meses = [...new Set(all.map(c => c.data.slice(0,7)))].sort().reverse();
+  setOpts("#c-fmes", [["","Todos"], ...meses.map(m => [m, fm(m)])]);
+  setOpts("#c-ftipo", [["","Todos"], ...[...new Set(all.map(c => c.tipo).filter(Boolean))].sort().map(t => [t,t])]);
+  const fmes = $("#c-fmes").value, ft = $("#c-ftipo").value;
+  const rows = all.filter(c => (!fmes || c.data.startsWith(fmes)) && (!ft || c.tipo === ft)).reverse();
+  const byT = t => sum(all.filter(c => c.tipo === t), c => (+c.saida||0) - (+c.entrada||0));
+  $("#c-kpis").innerHTML = [
+    ["Saldo em conta (lançado)", R(saldo), "entradas menos saídas"],
+    ["Entradas no filtro", R(sum(rows, c => c.entrada)), `${rows.length} movimentos`],
+    ["Saídas no filtro", R(sum(rows, c => c.saida)), ""],
+    ["Aplicado (líquido)", R(byT("Aplicação") + byT("Resgate Aplicação")), "aplicações menos resgates"],
+    ["Distribuição Alcinei", R(byT("Distribuição Alcinei")), "acumulado"],
+    ["Distribuição Luan", R(byT("Distribuição Luan")), "acumulado"],
+  ].map(([l,v,s]) => `<div class="kpi"><div class="lbl">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+  $("#c-table").innerHTML = rows.length ? `<table><thead><tr><th>Data</th><th>Descrição</th><th>Tipo</th><th>Obs.</th><th class="n">Entrada</th><th class="n">Saída</th><th class="n">Saldo</th><th></th></tr></thead><tbody>${
+    rows.map(c => `<tr><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}</td><td><span class="chip ${c.tipo === "Recebido" ? "good" : c.tipo?.startsWith("Distribui") ? "info" : "mute"}">${esc(c.tipo)}</span></td><td class="muted">${esc(c.obs)}</td><td class="n" style="color:var(--good)">${c.entrada ? R(c.entrada) : ""}</td><td class="n" style="color:var(--bad)">${c.saida ? R(c.saida) : ""}</td><td class="n">${R(c.saldo)}</td><td class="act"><button class="btn sm danger" data-cdel="${c.ano}:${c.id}">Excluir</button></td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">Nenhum movimento neste filtro.</div>`;
+}
+["#c-fmes","#c-ftipo"].forEach(s => $(s).addEventListener("change", rCaixa));
+$("#c-form").addEventListener("submit", async e => { e.preventDefault(); if (!canWrite) return;
+  const v = +$("#c-valor").value, ent = $("#c-dir").value === "entrada";
+  await addCaixa({data:$("#c-data").value, descricao:$("#c-desc").value.trim(), tipo:$("#c-tipo").value.trim(), entrada:ent ? v : 0, saida:ent ? 0 : v, obs:$("#c-obs").value.trim()});
+  ["#c-desc","#c-valor","#c-obs"].forEach(s => $(s).value = ""); toast("Movimento lançado."); });
+$("#c-table").addEventListener("click", async e => { const k = e.target.dataset.cdel; if (!k) return; const b = e.target;
+  if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Confirmar"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Excluir"; }, 3000); return; }
+  const [ano, id] = k.split(":"); await merge("caixa", ano, {items:{[id]: null}}); toast("Movimento excluído."); });
+
+/* ---------- CADASTROS ---------- */
+function rCadastros(){
+  const pr = prestadores(); const q = $("#pr-busca").value.trim().toLowerCase(); const serv = allServ();
+  const tot = {}; for (const s of serv){ const k = (s.nome||"").toLowerCase(); const o = tot[k] ||= {pago:0, ap:0, ult:""}; if (s.pag === "PAGO") o.pago += +s.custo||0; else o.ap += +s.custo||0; if (s.data > o.ult) o.ult = s.data; }
+  const rows = Object.entries(pr).filter(([,p]) => !q || p.nome.toLowerCase().includes(q)).sort((a,b) => (tot[b[1].nome.toLowerCase()]?.ult || "").localeCompare(tot[a[1].nome.toLowerCase()]?.ult || "") || a[1].nome.localeCompare(b[1].nome, "pt"));
+  const ae = document.activeElement; const focusId = ae?.dataset?.pk ? ae.dataset.pk + "|" + ae.dataset.pf : null; const focusVal = focusId && ae.type !== "checkbox" ? ae.value : null;
+  $("#pr-table").innerHTML = `<table><thead><tr><th>Nome</th><th>Tipo</th><th>Chave PIX</th><th>Telefone</th><th>Último serviço</th><th class="n">Já pago</th><th class="n">A pagar</th><th>Ativo</th></tr></thead><tbody>${
+    rows.map(([k,p]) => { const t = tot[p.nome.toLowerCase()] || {pago:0,ap:0,ult:""}; return `<tr><td><b>${esc(p.nome)}</b></td>
+      <td><select data-pk="${k}" data-pf="tipo" aria-label="Tipo"><option ${p.tipo!=="MEI"?"selected":""}>Avulso</option><option ${p.tipo==="MEI"?"selected":""}>MEI</option></select></td>
+      <td><input data-pk="${k}" data-pf="pix" value="${esc(p.pix)}" aria-label="PIX"></td><td><input data-pk="${k}" data-pf="telefone" value="${esc(p.telefone)}" aria-label="Telefone"></td>
+      <td class="num muted">${fd(t.ult)}</td><td class="n">${R(t.pago)}</td><td class="n">${t.ap ? R(t.ap) : "–"}</td>
+      <td><input type="checkbox" data-pk="${k}" data-pf="ativo" ${p.ativo !== false ? "checked" : ""} aria-label="Ativo"></td></tr>`; }).join("")}</tbody></table>`;
+  if (focusId){ const [k,f] = focusId.split("|"); const el = $(`[data-pk="${k}"][data-pf="${f}"]`); if (el){ if (focusVal != null) el.value = focusVal; el.focus(); } }
+  // preços
+  const fn = $("#tp-funcao").value; const P = precos();
+  const per = ["07x19","19x07","07x13","13x19","19x01","01x07"], dias = ["Normal","Domingo","Feriado"];
+  $("#tp-table").innerHTML = `<table><thead><tr><th>Período</th>${dias.map(d => `<th class="n">${d} cobra</th><th class="n">${d} paga</th>`).join("")}</tr></thead><tbody>${
+    per.map(pe => `<tr><td class="mono">${pe}</td>${dias.map(d => { const k = slug(fn + " " + pe + " " + d); const p = P[k] || {};
+      return `<td><input type="number" step="0.01" style="width:84px;text-align:right" data-tk="${k}" data-tf="valor" data-meta="${fn}|${pe}|${d}" value="${p.valor ?? ""}" aria-label="${d} ${pe} cobrado"></td><td><input type="number" step="0.01" style="width:76px;text-align:right" data-tk="${k}" data-tf="custo" data-meta="${fn}|${pe}|${d}" value="${p.custo ?? ""}" aria-label="${d} ${pe} pago"></td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+  if (document.activeElement !== $("#imp-val")) $("#imp-val").value = imposto();
+  // fiscal
+  $("#em-status").innerHTML = emissorHtml(); if ($("#em-status2")) $("#em-status2").innerHTML = emissorHtml().replace(/data-em="amb"[^>]*>[^<]*<\/button>/, '>Ambiente: ' + (S.emissor.ambiente === "producao" ? "produção" : "homologação") + '</button>');
+  rUsuarios();
+  const fx = fiscal(); const sig = JSON.stringify([fx.prestador, fx.servico]);
+  if (sig !== S.fxSig && !$("#fx-form").contains(document.activeElement)){
+    S.fxSig = sig; const p = fx.prestador || {}, s = fx.servico || {};
+    const v = {razao:p.razao ?? "4SIDES LOGISTICA E SERVIÇOS LTDA", cnpj:fmtCnpj(p.cnpj ?? "29927450000106"), im:p.im, cmun:p.cMun, mun:p.municipio, regime:p.regime ?? "3", apur:p.apur ?? "1",
+      ctrib:s.cTribNac, ctribmun:s.cTribMun, nbs:s.cNBS, aliq:s.aliqISS, ret:s.retido ?? "1", psn:s.pTotTribSN, desc:s.descricao};
+    for (const [k, val] of Object.entries(v)) $("#fx-" + k).value = val ?? "";
+  }
+  const tms = Object.entries(tomadores());
+  $("#tm-list").innerHTML = tms.length ? `<div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>CNPJ</th><th>E-mail</th><th></th></tr></thead><tbody>${tms.map(([k,t]) => `<tr><td>${esc(t.nome)}</td><td class="mono">${fmtCnpj(t.cnpj)}</td><td>${esc(t.email)}</td><td class="act"><button class="btn sm danger" data-tmdel="${k}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="muted">Cadastre o cliente que recebe as notas (ex.: Seatrade) com CNPJ e razão social.</p>`;
+}
+$("#fx-form").addEventListener("submit", async e => { e.preventDefault(); if (!canWrite) return;
+  const g = k => $("#fx-" + k).value.trim();
+  await merge("config", "fiscal", {prestador:{razao:g("razao"), cnpj:digits(g("cnpj")), im:g("im"), cMun:digits(g("cmun")), municipio:g("mun"), regime:g("regime"), apur:g("apur")},
+    servico:{cTribNac:digits(g("ctrib")), cTribMun:digits(g("ctribmun")), cNBS:digits(g("nbs")), aliqISS:g("aliq") === "" ? "" : +g("aliq"), retido:g("ret"), pTotTribSN:g("psn") === "" ? "" : +g("psn"), descricao:g("desc")}}, {tomadores:{}});
+  S.fxSig = null; toast("Dados fiscais salvos."); });
+$("#tm-form").addEventListener("submit", async e => { e.preventDefault(); if (!canWrite) return;
+  const cnpj = digits($("#tm-cnpj").value); if (cnpj.length !== 14){ toast("CNPJ precisa ter 14 dígitos."); return; }
+  const v = s => $(s).value.trim();
+  const end = {CEP:digits(v("#tm-cep")), cMun:digits(v("#tm-cmun")), xLgr:v("#tm-lgr"), nro:v("#tm-nro"), xBairro:v("#tm-bairro")};
+  if (end.CEP && (end.CEP.length !== 8 || end.cMun.length !== 7 || !end.xLgr || !end.xBairro)){ toast("Endereço incompleto: CEP (8 dígitos), código IBGE (7 dígitos), rua e bairro."); return; }
+  await merge("config", "fiscal", {tomadores:{["c" + cnpj]:{cnpj, nome:v("#tm-nome"), email:v("#tm-email"), end:end.CEP ? end : null}}}, {});
+  ["#tm-cnpj","#tm-nome","#tm-email","#tm-cep","#tm-cmun","#tm-lgr","#tm-nro","#tm-bairro"].forEach(s => $(s).value = ""); toast("Cliente salvo."); });
+$("#tm-list").addEventListener("click", async e => { const k = e.target.dataset.tmdel; if (!k) return; const b = e.target;
+  if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Confirmar"; return; }
+  await merge("config", "fiscal", {tomadores:{[k]: null}}); toast("Cliente removido."); });
+$("#pr-busca").addEventListener("input", rCadastros);
+$("#tp-funcao").addEventListener("change", rCadastros);
+$("#pr-table").addEventListener("change", async e => { const k = e.target.dataset.pk, f = e.target.dataset.pf; if (!k) return;
+  const v = f === "ativo" ? e.target.checked : e.target.value.trim(); await merge("config", "prestadores", {items:{[k]:{[f]:v}}}); toast("Prestador atualizado."); });
+$("#pr-form").addEventListener("submit", async e => { e.preventDefault(); const nome = $("#pr-nome").value.trim(); if (!nome) return;
+  const k = slug(nome); if (prestadores()[k]){ toast("Esse prestador já está cadastrado."); return; }
+  await merge("config", "prestadores", {items:{[k]:{nome, tipo:$("#pr-tipo").value, pix:$("#pr-pix").value.trim(), telefone:$("#pr-tel").value.trim(), ativo:true}}}, {items:{}});
+  ["#pr-nome","#pr-pix","#pr-tel"].forEach(s => $(s).value = ""); toast("Prestador cadastrado."); });
+$("#tp-table").addEventListener("change", async e => { const k = e.target.dataset.tk; if (!k) return; const [funcao, periodo, dia] = e.target.dataset.meta.split("|");
+  await merge("config", "geral", {precos:{[k]:{funcao, periodo, dia, [e.target.dataset.tf]: +e.target.value || 0}}}); toast("Preço salvo."); });
+$("#imp-form").addEventListener("submit", async e => { e.preventDefault(); await merge("config", "geral", {imposto:+$("#imp-val").value || 0}); toast("Alíquota salva."); });
+
+/* ---------- diálogo / somente leitura ---------- */
+function showDialog(t, html){ $("#dlg-t").textContent = t; $("#dlg-b").innerHTML = html; const d = $("#dlg"); if (!d.open) d.showModal(); }
+$("#dlg-x").addEventListener("click", () => $("#dlg").close());
+$("#dlg").addEventListener("close", () => { S.dlgNavio = null; });
+function applyRO(){ if (canWrite) return; $$("form button[type=submit], #pg-pay").forEach(b => b.disabled = true);
+  if (!$(".ro-note")){ const n = document.createElement("div"); n.className = "ro-note"; n.textContent = "Você está vendo os dados em modo leitura. Peça acesso de edição para lançar ou alterar."; $("#app").prepend(n); } }
+
+/* ---------- usuários (admin) ---------- */
+let usCache = null, usCarregando = false;
+async function carregaUsuarios(){
+  if (!isAdmin() || usCarregando) return; usCarregando = true;
+  const [m, p] = await Promise.all([sb.from("fat_membros").select("user_id,email,nome,papel").order("criado_em"), sb.rpc("fat_pendentes")]);
+  usCache = {membros:m.data || [], pendentes:p.data || [], erro:m.error?.message || p.error?.message};
+  usCarregando = false; schedule();
+}
+function rUsuarios(){
+  const el = $("#us-list"); if (!el) return;
+  if (!usCache){ el.innerHTML = '<p class="muted">Carregando…</p>'; carregaUsuarios(); return; }
+  const {membros, pendentes, erro} = usCache;
+  const sel = (u) => `<select data-uspapel="${u.user_id}" ${u.user_id === ME.user.id ? "disabled" : ""}><option value="operador" ${u.papel==="operador"?"selected":""}>Operador</option><option value="admin" ${u.papel==="admin"?"selected":""}>Administrador</option></select>`;
+  el.innerHTML = (erro ? `<p class="ro-note">${esc(erro)}</p>` : "") +
+    `<div class="tbl-wrap"><table><thead><tr><th>Usuário</th><th>Nome</th><th>Papel</th><th></th></tr></thead><tbody>${
+      membros.map(u => `<tr><td>${esc(u.email)}</td><td><input data-usnome="${u.user_id}" value="${esc(u.nome)}" aria-label="Nome"></td><td>${sel(u)}</td><td class="act">${u.user_id === ME.user.id ? '<span class="muted">você</span>' : `<button class="btn sm danger" data-usdel="${u.user_id}">Remover acesso</button>`}</td></tr>`).join("")}${
+      pendentes.map(u => `<tr><td>${esc(u.email)}</td><td class="muted">aguardando liberação</td><td colspan="2" class="act"><button class="btn sm" data-uslib="${u.user_id}" data-email="${esc(u.email)}" data-papel="operador">Liberar como operador</button> <button class="btn sm" data-uslib="${u.user_id}" data-email="${esc(u.email)}" data-papel="admin">Liberar como administrador</button></td></tr>`).join("")}</tbody></table></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="us-rec">Atualizar lista</button></div>`;
+}
+document.addEventListener("click", async e => {
+  const t = e.target; if (!t.closest || !t.closest("#us-list")) return;
+  if (t.id === "us-rec"){ usCache = null; schedule(); return; }
+  if (t.dataset.uslib){ const {error} = await sb.from("fat_membros").insert({user_id:t.dataset.uslib, email:t.dataset.email, nome:t.dataset.email.split("@")[0], papel:t.dataset.papel}); toast(error ? "Erro: " + error.message : "Acesso liberado."); usCache = null; schedule(); }
+  if (t.dataset.usdel){ if (!t.classList.contains("armed")){ t.classList.add("armed"); t.textContent = "Confirmar remoção"; return; }
+    const {error} = await sb.from("fat_membros").delete().eq("user_id", t.dataset.usdel); toast(error ? "Erro: " + error.message : "Acesso removido."); usCache = null; schedule(); }
+});
+document.addEventListener("change", async e => { const t = e.target;
+  if (t.dataset?.uspapel){ const {error} = await sb.from("fat_membros").update({papel:t.value}).eq("user_id", t.dataset.uspapel); toast(error ? "Erro: " + error.message : "Papel alterado."); usCache = null; schedule(); }
+  if (t.dataset?.usnome){ const {error} = await sb.from("fat_membros").update({nome:t.value.trim()}).eq("user_id", t.dataset.usnome); toast(error ? "Erro: " + error.message : "Nome salvo."); }
+});
+
+/* ---------- backup (admin) ---------- */
+document.addEventListener("click", async e => { if (e.target.id !== "bk-exp") return;
+  const {data, error} = await sb.from("fat_docs").select("colecao,id,dados").range(0, 9999); if (error){ fail(error); return; }
+  const out = {formato:"4sides-faturamento", geradoEm:new Date().toISOString(), docs:data};
+  await downloads.save({filename:`backup-faturamento-${today()}.json`, data:JSON.stringify(out)}); });
+document.addEventListener("change", async e => { if (e.target.id !== "bk-imp") return; const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let j; try { j = JSON.parse(await f.text()); } catch { toast("Arquivo inválido."); return; }
+  const docs = Array.isArray(j.docs) ? j.docs : []; if (j.formato !== "4sides-faturamento" || !docs.length){ toast("Este arquivo não é um backup do faturamento."); return; }
+  if (!confirm(`Restaurar ${docs.length} documentos do backup de ${j.geradoEm ? new Date(j.geradoEm).toLocaleString("pt-BR") : "data desconhecida"}? Os documentos com o mesmo nome serão substituídos.`)) return;
+  for (let i = 0; i < docs.length; i += 20){ const {error} = await sb.from("fat_docs").upsert(docs.slice(i, i + 20).map(d => ({colecao:d.colecao, id:d.id, dados:d.dados}))); if (error){ fail(error); return; } }
+  toast("Backup restaurado."); carregaTudo(); });
+
+boot();
+})();
+</script>
+</body>
+</html>
