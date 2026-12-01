@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>4Sides Faturamento</title>
 <meta name="theme-color" content="#0b6787">
+<script>/* tema salvo neste navegador (padrão: claro) */ try { document.documentElement.dataset.theme = localStorage.getItem("fat_tema") || "light"; } catch (e) { document.documentElement.dataset.theme = "light"; }</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icone.svg">
@@ -21,7 +22,7 @@
   --font-mono:"IBM Plex Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
   --r:8px;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+@media (prefers-color-scheme: dark){:root[data-theme="auto"]{
   --bg:#0e151c; --surface:#151f29; --surface-2:#1b2732; --ink:#e3eaf0; --muted:#92a2b1; --line:#283744;
   --accent:#55b4d4; --accent-ink:#04202a; --accent-soft:#143442;
   --good:#5ec490; --good-soft:#132e20; --warn:#e2a64c; --warn-soft:#33260f; --bad:#ef7d72; --bad-soft:#3a1916; color-scheme:dark}}
@@ -29,6 +30,20 @@
   --bg:#0e151c; --surface:#151f29; --surface-2:#1b2732; --ink:#e3eaf0; --muted:#92a2b1; --line:#283744;
   --accent:#55b4d4; --accent-ink:#04202a; --accent-soft:#143442;
   --good:#5ec490; --good-soft:#132e20; --warn:#e2a64c; --warn-soft:#33260f; --bad:#ef7d72; --bad-soft:#3a1916; color-scheme:dark}
+/* Temas claros extras (escolhidos no seletor do topo; ficam salvos neste navegador) */
+:root[data-theme="grafite"]{
+  --bg:#f4f4f5; --surface:#ffffff; --surface-2:#ececee; --ink:#17191c; --muted:#5f6368; --line:#dcdde0;
+  --accent:#2b2f35; --accent-ink:#ffffff; --accent-soft:#e6e7ea; color-scheme:light}
+:root[data-theme="areia"]{
+  --bg:#f7f4ee; --surface:#fffdf9; --surface-2:#f0ebe2; --ink:#2a2620; --muted:#6e665a; --line:#e2dbcf;
+  --accent:#8a5a2b; --accent-ink:#ffffff; --accent-soft:#f3e6d6; color-scheme:light}
+:root[data-theme="oceano"]{
+  --bg:#eef4f9; --surface:#ffffff; --surface-2:#e2ecf5; --ink:#0f2433; --muted:#557083; --line:#d0dee8;
+  --accent:#1565c0; --accent-ink:#ffffff; --accent-soft:#dcebfa; color-scheme:light}
+:root[data-theme="verde"]{
+  --bg:#f2f6f3; --surface:#ffffff; --surface-2:#e5eee8; --ink:#14261c; --muted:#5a6f62; --line:#d3e0d7;
+  --accent:#1f7a4d; --accent-ink:#ffffff; --accent-soft:#dcf0e4; color-scheme:light}
+.tema-sel{font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);margin-right:10px}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.45}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
@@ -185,7 +200,7 @@ body{margin:0}
       <a href="#cadastros">Cadastros</a>
     </nav>
     <span class="sync" id="sync">conectando</span>
-    <span class="who"><span id="who-nome"></span><button class="linkbtn" type="button" id="who-sair">Sair</button></span>
+    <span class="who"><select id="tema" class="tema-sel" aria-label="Tema de cores"><option value="light">Claro</option><option value="grafite">Grafite</option><option value="areia">Areia</option><option value="oceano">Oceano</option><option value="verde">Verde</option><option value="dark">Escuro</option><option value="auto">Automático (Windows)</option></select><span id="who-nome"></span><button class="linkbtn" type="button" id="who-sair">Sair</button></span>
   </div>
 </header>
 
@@ -569,6 +584,8 @@ $("#lg-esqueci").addEventListener("click", async () => { if (!sb) return; const 
   const {error} = await sb.auth.resetPasswordForEmail(email, {redirectTo:location.origin + location.pathname});
   lgMsg(error ? error.message : "Enviamos um link para redefinir a senha.", error ? "bad" : "good"); });
 $("#who-sair").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
+$("#tema").value = document.documentElement.dataset.theme || "light";
+$("#tema").addEventListener("change", e => { const t = e.target.value; document.documentElement.dataset.theme = t; try { localStorage.setItem("fat_tema", t); } catch {} });
 
 let iniciado = false, canal = null;
 async function boot(){
@@ -1030,8 +1047,11 @@ $("#n-novo").addEventListener("click", () => {
     toast(`${nome} cadastrado por tonelagem.`); S.dlgNavio = nome; setTimeout(() => openNavio(nome, true), 300); };
 });
 function openNavio(nome, refresh){
-  const n = navioStats().find(x => x.nome === nome); if (!n) return; S.dlgNavio = nome; const key = n.key || slug(nome);
+  const n = navioStats().find(x => x.nome === nome); if (!n) return;
+  if (!refresh || S.cuEditNavio !== nome){ S.cuEdit = null; S.cuEditNavio = nome; }
+  S.dlgNavio = nome; const key = n.key || slug(nome);
   const serv = allServ().filter(s => s.navio === nome);
+  const cuE = S.cuEdit ? n.custos.find(c => c.id === S.cuEdit) || null : null;
   const porFunc = {}; for (const s of serv){ const k = cap(s.funcao) + " " + s.periodo + (s.dia !== "Normal" ? " (" + s.dia + ")" : ""); const o = porFunc[k] ||= {q:0,v:0,c:0}; o.q++; o.v += +s.valor||0; o.c += +s.custo||0; }
   const tiposServ = Object.values(serv.reduce((m, s) => { const k = normServ(s.descricao); if (!k) return m; const o = m[k] ||= {k, q:0, nomes:{}}; o.q++; o.nomes[s.descricao.trim()] = (o.nomes[s.descricao.trim()] || 0) + 1; return m; }, {}))
     .map(o => ({k:o.k, q:o.q, nome:Object.entries(o.nomes).sort((a,b) => b[1] - a[1])[0][0]})).sort((a,b) => b.q - a.q);
@@ -1061,14 +1081,15 @@ function openNavio(nome, refresh){
       </form>
     </div>
     <div><h3 style="margin-bottom:8px">Outros custos do navio</h3>
-      ${n.custos.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>${n.custos.sort((a,b)=>(a.data||"").localeCompare(b.data||"")).map(c => `<tr><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}${n.misto ? ` <span class="chip mute">${c.parte === "ton" ? "tonelagem" : c.parte === "dia" ? "diárias" : "dividido"}</span>` : ""}</td><td class="n">${R(c.valor)}</td><td class="act"><button class="btn sm danger" data-cudel="${c.id}">Excluir</button></td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${R(n.outros)}</td><td></td></tr></tfoot></table></div>` : `<p class="muted">Nenhum custo extra lançado. Ex.: alimentação, transporte, EPI, aluguel de equipamento.</p>`}
+      ${n.custos.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>${n.custos.sort((a,b)=>(a.data||"").localeCompare(b.data||"")).map(c => `<tr${c.id === S.cuEdit ? ' style="background:var(--accent-soft)"' : ""}><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}${n.misto ? ` <span class="chip mute">${c.parte === "ton" ? "tonelagem" : c.parte === "dia" ? "diárias" : "dividido"}</span>` : ""}</td><td class="n">${R(c.valor)}</td><td class="act"><button class="btn sm" data-cuedit="${c.id}">Editar</button> <button class="btn sm danger" data-cudel="${c.id}">Excluir</button></td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${R(n.outros)}</td><td></td></tr></tfoot></table></div>` : `<p class="muted">Nenhum custo extra lançado. Ex.: alimentação, transporte, EPI, aluguel de equipamento.</p>`}
       <form class="f" id="cu-form" style="margin-top:12px" autocomplete="off">
-        <div class="fld"><label for="cu-data">Data</label><input type="date" id="cu-data" value="${today()}" required></div>
-        <div class="fld" style="grid-column:span 2"><label for="cu-desc">Descrição</label><input id="cu-desc" required placeholder="Ex.: Alimentação equipe"></div>
-        <div class="fld"><label for="cu-valor">Valor</label><input type="number" step="0.01" min="0" id="cu-valor" required></div>
-        ${n.misto ? `<div class="fld"><label for="cu-parte">Parte</label><select id="cu-parte"><option value="dia">Diárias</option><option value="ton">Tonelagem</option><option value="">Dividir entre as duas</option></select></div>` : ""}
-        <div class="fld"><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="cu-caixa" checked> lançar saída no caixa</label></div>
-        <div class="fld"><button class="btn pri" type="submit">Adicionar custo</button></div>
+        ${cuE ? `<div class="fld wide" style="grid-column:1/-1"><b>Editando: ${esc(cuE.descricao)}</b></div>` : ""}
+        <div class="fld"><label for="cu-data">Data</label><input type="date" id="cu-data" value="${cuE ? esc(cuE.data) : today()}" required></div>
+        <div class="fld" style="grid-column:span 2"><label for="cu-desc">Descrição</label><input id="cu-desc" required placeholder="Ex.: Alimentação equipe" value="${cuE ? esc(cuE.descricao) : ""}"></div>
+        <div class="fld"><label for="cu-valor">Valor</label><input type="number" step="0.01" min="0" id="cu-valor" required value="${cuE ? +cuE.valor || 0 : ""}"></div>
+        ${n.misto ? `<div class="fld"><label for="cu-parte">Parte</label><select id="cu-parte">${[["dia","Diárias"],["ton","Tonelagem"],["","Dividir entre as duas"]].map(([v,l]) => `<option value="${v}" ${cuE && (cuE.parte || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
+        <div class="fld"><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="cu-caixa" ${!cuE || cuE.caixa ? "checked" : ""}> ${cuE ? "saída lançada no caixa" : "lançar saída no caixa"}</label></div>
+        <div class="fld"><div class="row"><button class="btn pri" type="submit">${cuE ? "Salvar alteração" : "Adicionar custo"}</button>${cuE ? `<button class="btn" type="button" id="cu-cancel">Cancelar</button>` : ""}</div></div>
       </form>
     </div>
     <div><h3 style="margin-bottom:8px">Notas fiscais</h3>
@@ -1109,6 +1130,18 @@ function openNavio(nome, refresh){
   };
   $("#cu-form").onsubmit = async e => { e.preventDefault(); if (!canWrite) return;
     const c = {data:$("#cu-data").value, descricao:$("#cu-desc").value.trim(), valor:+$("#cu-valor").value || 0, ...(n.misto && $("#cu-parte").value ? {parte:$("#cu-parte").value} : {})};
+    if (cuE){ // edição: atualiza o custo e a saída correspondente no caixa
+      const patch = {...c, parte:n.misto ? (c.parte || null) : (cuE.parte ?? null)};
+      const cxItem = {data:c.data, descricao:nome + " · " + c.descricao, entrada:0, saida:c.valor, tipo:"Custo navio"};
+      const querCaixa = $("#cu-caixa").checked;
+      if (cuE.caixa){ const [ano, id] = cuE.caixa.split(":");
+        if (!querCaixa){ await merge("caixa", ano, {items:{[id]: null}}); patch.caixa = null; }
+        else if (ano === c.data.slice(0,4)) await merge("caixa", ano, {items:{[id]:cxItem}});
+        else { await merge("caixa", ano, {items:{[id]: null}}); const cx = await addCaixa(cxItem); patch.caixa = cx.ano + ":" + cx.id; } }
+      else if (querCaixa){ const cx = await addCaixa(cxItem); patch.caixa = cx.ano + ":" + cx.id; }
+      await merge("config", "navios", {items:{[key]:{custos:{[cuE.id]:patch}}}});
+      S.cuEdit = null; ["cu-data","cu-desc","cu-valor","cu-parte"].forEach(id => { const el = $("#" + id); if (el) delete el.dataset.dirty; });
+      toast("Custo alterado."); openNavio(nome, true); return; }
     if ($("#cu-caixa").checked){ const cx = await addCaixa({data:c.data, descricao:nome + " · " + c.descricao, entrada:0, saida:c.valor, tipo:"Custo navio"}); c.caixa = cx.ano + ":" + cx.id; }
     await merge("config", "navios", {items:{[key]:{nome, custos:{[uid()]:c}}}}, {items:{}});
     $("#cu-desc").value = ""; $("#cu-valor").value = ""; toast("Custo lançado."); };
@@ -1116,6 +1149,9 @@ function openNavio(nome, refresh){
   $("#dlg-b").onclick = async e => {
     const t = e.target.dataset;
     if (t.nfact){ await fatAction(t.nfact, t.fid, n, key, serv, e.target); return; }
+    if (t.cuedit || e.target.id === "cu-cancel"){ S.cuEdit = t.cuedit || null;
+      ["cu-data","cu-desc","cu-valor","cu-parte"].forEach(id => { const el = $("#" + id); if (el) delete el.dataset.dirty; });
+      openNavio(nome, true); if (S.cuEdit) setTimeout(() => $("#cu-desc")?.focus(), 50); return; }
     if (t.cudel){ if (!e.target.classList.contains("armed")){ e.target.classList.add("armed"); e.target.textContent = "Confirmar"; return; }
       const c = n.custos.find(x => x.id === t.cudel);
       await merge("config", "navios", {items:{[key]:{custos:{[t.cudel]: null}}}});
