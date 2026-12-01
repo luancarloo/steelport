@@ -700,7 +700,37 @@ function navioStats(){
     n.margem = base ? n.lucro / base : null;
     n.status = n.ton && !n.finalizado && !n.faturado ? "operacao" : n.aFaturar > 0.5 ? "faturar" : n.aReceber > 0.5 ? "receber" : n.aPagar > 0 ? "pagar" : "ok";
   }
+  // Navio misto: números separados da parte da tonelagem e da parte por diária
+  const mistos = Object.values(map).filter(n => n.misto);
+  if (mistos.length){
+    const nomes = new Set(mistos.map(n => n.nome)), porNavio = {};
+    for (const s of serv) if (nomes.has(s.navio)) (porNavio[s.navio] ||= []).push(s);
+    for (const n of mistos) n.partes = partesMisto(n, porNavio[n.nome] || [], T, imp);
+  }
   return Object.values(map).sort((a,b) => (b.fim || "").localeCompare(a.fim || "") || (b.ordem||0) - (a.ordem||0));
+}
+function partesMisto(n, serv, T, imp){
+  const mk = parte => ({nome:n.nome, key:n.key, parte, misto:true, ton:parte === "ton", bruto:0, custo:0, aPagar:0, nServ:0, aFaturarServ:0, ini:null, fim:null, toneladas:n.toneladas, precoTon:n.precoTon, adicional:n.adicional, finalizado:n.finalizado});
+  const P = {ton:mk("ton"), dia:mk("dia")};
+  for (const s of serv){ const p = T.has(s) ? P.ton : P.dia; const v = vCob(s, T);
+    p.bruto += v; p.custo += +s.custo || 0; p.nServ++; if (s.pag === "A PAGAR") p.aPagar += +s.custo || 0; if (s.fat !== "FATURADO") p.aFaturarServ += v;
+    if (!p.ini || s.data < p.ini) p.ini = s.data; if (!p.fim || s.data > p.fim) p.fim = s.data; }
+  P.ton.bruto += n.brutoTon || 0;
+  // Notas: pela parte escolhida na emissão; "tudo junto" (ou nota antiga sem parte) é dividida na proporção do valor de cada parte
+  const brutoTot = P.ton.bruto + P.dia.bruto, fr = k => brutoTot ? P[k].bruto / brutoTot : .5;
+  const quota = (x, k) => x.parte === k ? 1 : x.parte === "ton" || x.parte === "dia" ? 0 : fr(k);
+  // Outros custos: pela parte indicada; sem parte, na proporção do custo da equipe
+  const custoTot = P.ton.custo + P.dia.custo, frC = k => custoTot ? P[k].custo / custoTot : .5;
+  const validas = n.faturas.filter(fatValida);
+  for (const k of ["ton", "dia"]){ const p = P[k];
+    p.faturado = sum(validas, f => f.valor * quota(f, k));
+    p.recebido = sum(validas.filter(f => f.recebido), f => f.valor * quota(f, k));
+    p.outros = sum(n.custos, c => c.valor * (c.parte === k ? 1 : c.parte === "ton" || c.parte === "dia" ? 0 : frC(k)));
+    p.aFaturar = Math.max(0, p.bruto - p.faturado); p.aReceber = p.faturado - p.recebido;
+    const base = Math.max(p.faturado, p.bruto); p.custoTotal = p.custo + p.outros;
+    p.lucro = base - p.custoTotal - base * imp; p.margem = base ? p.lucro / base : null;
+    p.status = k === "ton" && !p.finalizado && !p.faturado ? "operacao" : p.aFaturar > 0.5 ? "faturar" : p.aReceber > 0.5 ? "receber" : p.aPagar > 0 ? "pagar" : "ok"; }
+  return P;
 }
 const STATUS = {operacao:["mute","Em operação"], faturar:["warn","A faturar"], receber:["info","A receber"], pagar:["bad","Equipe a pagar"], ok:["good","Quitado"]};
 const chip = st => `<span class="chip ${STATUS[st][0]}">${STATUS[st][1]}</span>`;
@@ -725,7 +755,7 @@ function rPainel(){
     ["A receber", R(sum(ns, n => n.aReceber)), `${ns.filter(n => n.aReceber > .5).length} notas em aberto`],
     ["Equipe a pagar (total)", R(sum(serv.filter(s => s.pag === "A PAGAR"), s => s.custo)), "inclui lançamentos futuros"],
     [`Serviços por diária ${ano}`, R(sum(servAno, s => vCob(s, T))), `${servAno.filter(s => !T.has(s)).length} diárias · margem bruta ${pct(sum(servAno,s=>vCob(s,T)), sum(servAno.filter(s => !T.has(s)),s=>s.custo))}`],
-    [`Por tonelagem ${ano}`, R(sum(tonAno, n => n.brutoTon)), `${tonAno.length} navio${tonAno.length===1?"":"s"} · resultado ${R(sum(tonAno, n => n.lucro))}`],
+    [`Por tonelagem ${ano}`, R(sum(tonAno, n => n.brutoTon)), `${tonAno.length} navio${tonAno.length===1?"":"s"} · resultado ${R(sum(tonAno, n => n.misto ? n.partes.ton.lucro : n.lucro))}`],
     [`Custo MO ${ano}`, R(sum(servAno, s => s.custo)), "todas as diárias pagas ou a pagar"],
     [`Recebido no caixa ${ano}`, R(recAno), "lançamentos tipo Recebido"],
   ];
@@ -964,21 +994,24 @@ $("#pg-hist").addEventListener("click", async e => {
 /* ---------- NAVIOS ---------- */
 function rNavios(){
   const ns = navioStats(); const f = $("#n-filtro").value;
-  const rows = (f === "pend" ? ns.filter(n => n.status !== "ok") : ns).filter(n => !n.ton);
-  const tons = (f === "pend" ? ns.filter(n => n.status !== "ok") : ns).filter(n => n.ton);
+  // Navio misto aparece nas duas tabelas: a parte da tonelagem numa, a parte por diária na outra
+  const pend = x => f !== "pend" || x.status !== "ok";
+  const rows = ns.flatMap(n => n.misto ? [n.partes.dia] : n.ton ? [] : [n]).filter(pend);
+  const tons = ns.filter(n => n.ton).map(n => n.misto ? {...n.partes.ton, servicosTon:n.servicosTon} : n).filter(pend);
+  const tag = n => n.misto ? `<div class="hint">${n.parte === "ton" ? esc(n.servicosTon.join(", ")) + " · tonelagem" : "parte por diária"}</div>` : "";
   $("#n-kpis").innerHTML = [
     ["A faturar", R(sum(ns.filter(n => n.status !== "operacao"), n => n.aFaturar))], ["Tonelagem em operação", R(sum(ns.filter(n => n.status === "operacao"), n => n.bruto))], ["A receber", R(sum(ns, n => n.aReceber))],
     ["Total faturado", R(sum(ns, n => n.faturado))], ["Lucro estimado", R(sum(ns, n => n.lucro))],
   ].map(([l,v]) => `<div class="kpi"><div class="lbl">${l}</div><div class="v">${v}</div></div>`).join("");
   const nf = v => (+v || 0).toLocaleString("pt-BR", {maximumFractionDigits:2});
   $("#n-ton").innerHTML = tons.length ? `<table><thead><tr><th>Navio</th><th>Período</th><th>Situação</th><th class="n">Toneladas</th><th class="n">R$/t</th><th class="n">Contratado</th><th class="n">Faturado</th><th class="n">A receber</th><th class="n">Diárias equipe</th><th class="n">Outros custos</th><th class="n">Resultado</th><th class="n">Margem</th></tr></thead><tbody>${
-    tons.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td><b>${esc(n.nome)}</b></td><td class="num muted">${n.ini ? fds(n.ini) + (n.fim !== n.ini ? "–" + fd(n.fim) : "/" + n.ini.slice(0,4)) : "–"}</td><td>${chip(n.status)}</td>
+    tons.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td><b>${esc(n.nome)}</b>${tag(n)}</td><td class="num muted">${n.ini ? fds(n.ini) + (n.fim !== n.ini ? "–" + fd(n.fim) : "/" + n.ini.slice(0,4)) : "–"}</td><td>${chip(n.status)}</td>
       <td class="n">${n.toneladas ? nf(n.toneladas) : '<span class="muted">definir</span>'}</td><td class="n">${n.precoTon ? R(n.precoTon) : "–"}</td><td class="n">${R(n.bruto)}</td><td class="n">${R(n.faturado)}</td><td class="n">${n.aReceber > .5 ? R(n.aReceber) : "–"}</td>
       <td class="n">${R(n.custo)}<div class="hint">${n.nServ} diárias${n.aPagar ? " · " + R(n.aPagar) + " a pagar" : ""}</div></td><td class="n">${R(n.outros)}</td>
       <td class="n" style="color:${n.lucro < 0 ? "var(--bad)" : "var(--good)"}"><b>${R(n.lucro)}</b></td><td class="n">${n.margem == null ? "–" : Math.round(n.margem * 100) + "%"}</td></tr>`).join("")}</tbody></table>`
     : `<div class="empty">Nenhum navio por tonelagem${f === "pend" ? " com pendência" : ""}. Use "Novo navio por tonelagem" ou abra um navio e mude a modalidade.</div>`;
   $("#n-table").innerHTML = rows.length ? `<table><thead><tr><th>Navio</th><th>Período</th><th>Situação</th><th class="n">Serviços</th><th class="n">Faturado</th><th class="n">A faturar</th><th class="n">A receber</th><th class="n">Custo MO</th><th class="n">Lucro est.</th></tr></thead><tbody>${
-    rows.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td><b>${esc(n.nome)}</b></td><td class="num muted">${n.ini ? fds(n.ini) + (n.fim !== n.ini ? "–" + fd(n.fim) : "/" + n.ini.slice(0,4)) : "–"}</td><td>${chip(n.status)}</td><td class="n">${R(n.bruto)}</td><td class="n">${R(n.faturado)}</td><td class="n">${n.aFaturar > .5 ? R(n.aFaturar) : "–"}</td><td class="n">${n.aReceber > .5 ? R(n.aReceber) : "–"}</td><td class="n">${R(n.custo)}</td><td class="n">${R(n.lucro)}</td></tr>`).join("")}</tbody>
+    rows.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td><b>${esc(n.nome)}</b>${tag(n)}</td><td class="num muted">${n.ini ? fds(n.ini) + (n.fim !== n.ini ? "–" + fd(n.fim) : "/" + n.ini.slice(0,4)) : "–"}</td><td>${chip(n.status)}</td><td class="n">${R(n.bruto)}</td><td class="n">${R(n.faturado)}</td><td class="n">${n.aFaturar > .5 ? R(n.aFaturar) : "–"}</td><td class="n">${n.aReceber > .5 ? R(n.aReceber) : "–"}</td><td class="n">${R(n.custo)}</td><td class="n">${R(n.lucro)}</td></tr>`).join("")}</tbody>
     <tfoot><tr><td colspan="3">${rows.length} navios</td><td class="n">${R(sum(rows,n=>n.bruto))}</td><td class="n">${R(sum(rows,n=>n.faturado))}</td><td class="n">${R(sum(rows,n=>n.aFaturar))}</td><td class="n">${R(sum(rows,n=>n.aReceber))}</td><td class="n">${R(sum(rows,n=>n.custo))}</td><td class="n">${R(sum(rows,n=>n.lucro))}</td></tr></tfoot></table>`
     : `<div class="empty">Nenhum navio com pendência. Escolha "Todos" para ver o histórico.</div>`;
   if ($("#dlg").open && S.dlgNavio) openNavio(S.dlgNavio, true);
@@ -1010,6 +1043,10 @@ function openNavio(nome, refresh){
       <div class="kpi"><div class="lbl">Custos</div><div class="v">${R(n.custoTotal)}</div><div class="s">equipe ${R(n.custo)} (${n.nServ} diárias) · outros ${R(n.outros)}</div></div>
       <div class="kpi"><div class="lbl">${n.ton && !n.finalizado ? "Resultado parcial" : "Resultado"}</div><div class="v" style="color:${n.lucro < 0 ? "var(--bad)" : "var(--good)"}">${R(n.lucro)}</div><div class="s">imposto ${imposto()}%${n.margem != null ? " · margem " + Math.round(n.margem*100) + "%" : ""} · recebido ${R(n.recebido)}</div></div>
     </div>
+    ${n.misto ? `<div><h3 style="margin-bottom:8px">Resultado por parte</h3><div class="tbl-wrap"><table><thead><tr><th>Parte</th><th class="n">Cobrado</th><th class="n">Faturado</th><th class="n">A faturar</th><th class="n">Equipe</th><th class="n">Outros custos</th><th class="n">Resultado</th><th class="n">Margem</th></tr></thead><tbody>${
+      [["ton", "Tonelagem · " + n.servicosTon.join(", ")], ["dia", "Por diária"]].map(([k, l]) => { const p = n.partes[k];
+        return `<tr><td>${esc(l)} ${chip(p.status)}<div class="hint">${p.nServ} diárias${p.aPagar ? " · " + R(p.aPagar) + " a pagar" : ""}</div></td><td class="n">${R(p.bruto)}</td><td class="n">${R(p.faturado)}</td><td class="n">${p.aFaturar > .5 ? R(p.aFaturar) : "–"}</td><td class="n">${R(p.custo)}</td><td class="n">${R(p.outros)}</td><td class="n" style="color:${p.lucro < 0 ? "var(--bad)" : "var(--good)"}"><b>${R(p.lucro)}</b></td><td class="n">${p.margem == null ? "–" : Math.round(p.margem * 100) + "%"}</td></tr>`; }).join("")
+    }</tbody></table></div><p class="hint" style="margin-top:6px">Notas "tudo junto" e outros custos sem parte são divididos na proporção de cada parte.</p></div>` : ""}
     <div><h3 style="margin-bottom:8px">Forma de cobrança</h3>
       <form class="f" id="mod-form" autocomplete="off">
         <div class="fld"><label for="mod-tipo">Modalidade</label><select id="mod-tipo"><option value="diaria" ${n.ton ? "" : "selected"}>Por diária</option><option value="tonelagem" ${n.ton ? "selected" : ""}>Por tonelagem</option></select></div>
@@ -1024,11 +1061,12 @@ function openNavio(nome, refresh){
       </form>
     </div>
     <div><h3 style="margin-bottom:8px">Outros custos do navio</h3>
-      ${n.custos.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>${n.custos.sort((a,b)=>(a.data||"").localeCompare(b.data||"")).map(c => `<tr><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}</td><td class="n">${R(c.valor)}</td><td class="act"><button class="btn sm danger" data-cudel="${c.id}">Excluir</button></td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${R(n.outros)}</td><td></td></tr></tfoot></table></div>` : `<p class="muted">Nenhum custo extra lançado. Ex.: alimentação, transporte, EPI, aluguel de equipamento.</p>`}
+      ${n.custos.length ? `<div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>${n.custos.sort((a,b)=>(a.data||"").localeCompare(b.data||"")).map(c => `<tr><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}${n.misto ? ` <span class="chip mute">${c.parte === "ton" ? "tonelagem" : c.parte === "dia" ? "diárias" : "dividido"}</span>` : ""}</td><td class="n">${R(c.valor)}</td><td class="act"><button class="btn sm danger" data-cudel="${c.id}">Excluir</button></td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${R(n.outros)}</td><td></td></tr></tfoot></table></div>` : `<p class="muted">Nenhum custo extra lançado. Ex.: alimentação, transporte, EPI, aluguel de equipamento.</p>`}
       <form class="f" id="cu-form" style="margin-top:12px" autocomplete="off">
         <div class="fld"><label for="cu-data">Data</label><input type="date" id="cu-data" value="${today()}" required></div>
         <div class="fld" style="grid-column:span 2"><label for="cu-desc">Descrição</label><input id="cu-desc" required placeholder="Ex.: Alimentação equipe"></div>
         <div class="fld"><label for="cu-valor">Valor</label><input type="number" step="0.01" min="0" id="cu-valor" required></div>
+        ${n.misto ? `<div class="fld"><label for="cu-parte">Parte</label><select id="cu-parte"><option value="dia">Diárias</option><option value="ton">Tonelagem</option><option value="">Dividir entre as duas</option></select></div>` : ""}
         <div class="fld"><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="cu-caixa" checked> lançar saída no caixa</label></div>
         <div class="fld"><button class="btn pri" type="submit">Adicionar custo</button></div>
       </form>
@@ -1045,7 +1083,7 @@ function openNavio(nome, refresh){
       <div class="tbl-wrap"><table><thead><tr><th>Função / período</th><th class="n">Qtd</th><th class="n">Cobrado</th><th class="n">Custo</th></tr></thead><tbody>${Object.entries(porFunc).sort((a,b)=>b[1].v-a[1].v).map(([k,o]) => `<tr><td>${esc(k)}</td><td class="n">${o.q}</td><td class="n">${R(o.v)}</td><td class="n">${R(o.c)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nenhum serviço lançado para este navio.</td></tr>`}</tbody></table></div>
       <p style="margin-top:8px"><a href="#servicos" id="nv-ver">Ver lançamentos deste navio</a></p>
     </div>`;
-  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor","rl-de","rl-ate","rl-serv","rl-comp","nf-parte"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
+  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor","rl-de","rl-ate","rl-serv","rl-comp","nf-parte","cu-parte"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
   else showDialog(nome, body);
   $$("#nf-form input, #nf-form textarea, #nf-form select, #cu-form input, #rl-form input, #rl-form select").forEach(el => el.addEventListener("input", () => el.dataset.dirty = "1"));
   bindRelForm(n);
@@ -1070,7 +1108,7 @@ function openNavio(nome, refresh){
     if (semPreco.length) setTimeout(() => toast(`${semPreco.length} diárias sem preço na tabela ficaram com valor zero; edite-as na aba Serviços.`), 6800);
   };
   $("#cu-form").onsubmit = async e => { e.preventDefault(); if (!canWrite) return;
-    const c = {data:$("#cu-data").value, descricao:$("#cu-desc").value.trim(), valor:+$("#cu-valor").value || 0};
+    const c = {data:$("#cu-data").value, descricao:$("#cu-desc").value.trim(), valor:+$("#cu-valor").value || 0, ...(n.misto && $("#cu-parte").value ? {parte:$("#cu-parte").value} : {})};
     if ($("#cu-caixa").checked){ const cx = await addCaixa({data:c.data, descricao:nome + " · " + c.descricao, entrada:0, saida:c.valor, tipo:"Custo navio"}); c.caixa = cx.ano + ":" + cx.id; }
     await merge("config", "navios", {items:{[key]:{nome, custos:{[uid()]:c}}}}, {items:{}});
     $("#cu-desc").value = ""; $("#cu-valor").value = ""; toast("Custo lançado."); };
