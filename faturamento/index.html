@@ -490,9 +490,18 @@ const fiscal = () => cfg("fiscal");
 const tomadores = () => Object.fromEntries(Object.entries(fiscal().tomadores || {}).filter(([,v]) => v));
 const digits = s => String(s || "").replace(/\D/g, "");
 const fmtCnpj = s => { const d = digits(s); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : s || ""; };
-const tonSet = () => new Set(Object.values(naviosCfg()).filter(n => n.modalidade === "tonelagem").map(n => n.nome));
-const isTon = nome => tonSet().has(nome);
-const vCob = (s, T) => T.has(s.navio) ? 0 : (+s.valor || 0); // valor cobrado por diária (zero em navio por tonelagem)
+// Navio por tonelagem: sem "servicosTon", todos os serviços dele entram na tonelagem.
+// Com "servicosTon" (navio misto), só esses tipos de serviço; os demais são cobrados por diária pela tabela.
+const normServ = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase().replace(/\s+/g, " ");
+function tonSet(){
+  const r = new Map();
+  for (const n of Object.values(naviosCfg())) if (n.modalidade === "tonelagem") r.set(n.nome, Array.isArray(n.servicosTon) && n.servicosTon.length ? new Set(n.servicosTon.map(normServ)) : null);
+  // has(servico) ou has(nomeDoNavio, descricao): o serviço é cobrado pela tonelagem?
+  return {has(x, desc){ const nome = typeof x === "string" ? x : x?.navio; if (!r.has(nome)) return false; const l = r.get(nome); if (!l) return true;
+    const d = typeof x === "string" ? desc : x.descricao; return d != null && l.has(normServ(d)); }, navio:nome => r.has(nome), misto:nome => !!r.get(nome)};
+}
+const isTon = (nome, desc) => tonSet().has(nome, desc ?? "");
+const vCob = (s, T) => T.has(s) ? 0 : (+s.valor || 0); // valor cobrado por diária (zero no serviço coberto pela tonelagem)
 const prestadores = () => Object.fromEntries(Object.entries(cfg("prestadores").items || {}).filter(([,v]) => v));
 function preco(funcao, periodo, dia){
   const p = Object.values(precos()).find(x => x && x.funcao === funcao && x.periodo === periodo && x.dia === dia);
@@ -676,7 +685,7 @@ function navioStats(){
     n.faturas = Object.entries(c.faturas || {}).filter(([,f]) => f).map(([id,f]) => ({...f, id}));
     n.custos = Object.entries(c.custos || {}).filter(([,f]) => f).map(([id,f]) => ({...f, id}));
     if (c.modalidade === "tonelagem"){ n.ton = true; n.toneladas = +c.toneladas || 0; n.precoTon = +c.precoTon || 0; n.adicional = +c.adicional || 0; n.finalizado = !!c.finalizado;
-      n.bruto = n.toneladas * n.precoTon + n.adicional; } }
+      n.brutoDia = n.bruto; n.brutoTon = n.toneladas * n.precoTon + n.adicional; n.bruto = n.brutoDia + n.brutoTon; n.misto = Array.isArray(c.servicosTon) && c.servicosTon.length > 0; n.servicosTon = c.servicosTon || []; } }
   const imp = imposto() / 100;
   for (const n of Object.values(map)){
     n.outros = sum(n.custos, c => c.valor);
@@ -715,8 +724,8 @@ function rPainel(){
     ["A faturar", R(sum(ns.filter(n => n.status !== "operacao"), n => n.aFaturar)), `${ns.filter(n => n.status !== "operacao" && n.aFaturar > .5).length} navios com serviço sem nota${ns.some(n => n.status === "operacao") ? " · tonelagem em operação fora" : ""}`],
     ["A receber", R(sum(ns, n => n.aReceber)), `${ns.filter(n => n.aReceber > .5).length} notas em aberto`],
     ["Equipe a pagar (total)", R(sum(serv.filter(s => s.pag === "A PAGAR"), s => s.custo)), "inclui lançamentos futuros"],
-    [`Serviços por diária ${ano}`, R(sum(servAno, s => vCob(s, T))), `${servAno.filter(s => !T.has(s.navio)).length} diárias · margem bruta ${pct(sum(servAno,s=>vCob(s,T)), sum(servAno.filter(s => !T.has(s.navio)),s=>s.custo))}`],
-    [`Por tonelagem ${ano}`, R(sum(tonAno, n => n.bruto)), `${tonAno.length} navio${tonAno.length===1?"":"s"} · resultado ${R(sum(tonAno, n => n.lucro))}`],
+    [`Serviços por diária ${ano}`, R(sum(servAno, s => vCob(s, T))), `${servAno.filter(s => !T.has(s)).length} diárias · margem bruta ${pct(sum(servAno,s=>vCob(s,T)), sum(servAno.filter(s => !T.has(s)),s=>s.custo))}`],
+    [`Por tonelagem ${ano}`, R(sum(tonAno, n => n.brutoTon)), `${tonAno.length} navio${tonAno.length===1?"":"s"} · resultado ${R(sum(tonAno, n => n.lucro))}`],
     [`Custo MO ${ano}`, R(sum(servAno, s => s.custo)), "todas as diárias pagas ou a pagar"],
     [`Recebido no caixa ${ano}`, R(recAno), "lançamentos tipo Recebido"],
   ];
@@ -733,7 +742,7 @@ function chart(serv){
   for (let i = 11; i >= 0; i--){ const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(iso(d).slice(0,7)); }
   const by = Object.fromEntries(months.map(m => [m, {v:0,c:0}])); const TS = tonSet();
   for (const s of serv){ const m = s.data.slice(0,7); if (by[m]) { by[m].v += vCob(s, TS); by[m].c += +s.custo||0; } }
-  for (const n of navioStats()) if (n.ton && n.fim && by[n.fim.slice(0,7)]) by[n.fim.slice(0,7)].v += n.bruto;
+  for (const n of navioStats()) if (n.ton && n.fim && by[n.fim.slice(0,7)]) by[n.fim.slice(0,7)].v += n.brutoTon;
   const max = Math.max(1, ...months.map(m => by[m].v));
   const step = niceStep(max / 4); const top = Math.ceil(max / step) * step;
   const W = 720, H = 230, L = 56, B = 26, T = 10, cw = (W - L - 8) / 12, bw = Math.min(18, cw / 2 - 3);
@@ -766,8 +775,8 @@ function rServicos(){
   for (const id of [...SF.sel]) if (!rows.some(r => r.id === id)) SF.sel.delete(id);
   const shown = rows.slice(0, SF.limit);
   $("#s-table").innerHTML = rows.length ? `<table><thead><tr><th><input type="checkbox" id="s-selall" aria-label="Selecionar todas"></th><th>Data</th><th>Navio</th><th>Prestador</th><th>Função</th><th>Período</th><th>Dia</th><th>Terminal</th><th>Serviço</th><th class="n">Cobrado</th><th class="n">Pagar</th><th>Fatur.</th><th>Pagto.</th><th></th></tr></thead><tbody>${
-    shown.map(s => `<tr data-id="${s.id}"><td><input type="checkbox" data-sel="${s.id}" ${SF.sel.has(s.id)?"checked":""} aria-label="Selecionar"></td><td class="num">${fd(s.data)}</td><td>${esc(s.navio)}</td><td>${esc(s.nome)}</td><td>${esc(cap(s.funcao))}</td><td class="mono">${esc(s.periodo)}</td><td>${s.dia && s.dia !== "Normal" ? `<span class="chip warn">${esc(s.dia)}</span>` : "Normal"}</td><td>${esc(s.terminal)}</td><td>${esc(s.descricao)}</td><td class="n">${T.has(s.navio) ? '<span class="chip info" title="Faturado pela tonelagem do navio">por tonelada</span>' : R(s.valor)}</td><td class="n">${R(s.custo)}</td>
-      <td>${T.has(s.navio) ? '<span class="chip mute">no navio</span>' : s.fat === "FATURADO" ? '<span class="chip good">Faturado</span>' : '<span class="chip warn">A faturar</span>'}</td>
+    shown.map(s => `<tr data-id="${s.id}"><td><input type="checkbox" data-sel="${s.id}" ${SF.sel.has(s.id)?"checked":""} aria-label="Selecionar"></td><td class="num">${fd(s.data)}</td><td>${esc(s.navio)}</td><td>${esc(s.nome)}</td><td>${esc(cap(s.funcao))}</td><td class="mono">${esc(s.periodo)}</td><td>${s.dia && s.dia !== "Normal" ? `<span class="chip warn">${esc(s.dia)}</span>` : "Normal"}</td><td>${esc(s.terminal)}</td><td>${esc(s.descricao)}</td><td class="n">${T.has(s) ? '<span class="chip info" title="Faturado pela tonelagem do navio">por tonelada</span>' : R(s.valor)}</td><td class="n">${R(s.custo)}</td>
+      <td>${T.has(s) ? '<span class="chip mute">no navio</span>' : s.fat === "FATURADO" ? '<span class="chip good">Faturado</span>' : '<span class="chip warn">A faturar</span>'}</td>
       <td>${s.pag === "PAGO" ? `<span class="chip good" title="${s.pagoEm ? "Pago na sexta " + fd(s.pagoEm) : ""}">Pago</span>` : '<span class="chip bad">A pagar</span>'}</td>
       <td class="act"><button class="btn sm" data-edit="${s.id}">Editar</button> <button class="btn sm danger" data-del="${s.id}">Excluir</button></td></tr>`).join("")
   }</tbody><tfoot><tr><td></td><td colspan="8">${rows.length} lançamentos${rows.length > shown.length ? ` (mostrando ${shown.length})` : ""}</td><td class="n">${R(sum(rows, s => vCob(s, T)))}</td><td class="n">${R(sum(rows, s => s.custo))}</td><td colspan="3"></td></tr></tfoot></table>`
@@ -822,14 +831,15 @@ $("#s-csv").addEventListener("click", async () => {
 
 // formulário
 function autoDia(){ const d = $("#s-data").value; if (!d) return; const sel = $("#s-dia"); if (sel.value === "Feriado") return; sel.value = parse(d).getDay() === 0 ? "Domingo" : "Normal"; }
-function autoPreco(){ const p = preco($("#s-funcao").value, $("#s-periodo").value, $("#s-dia").value); const ton = isTon($("#s-navio").value.trim().toUpperCase());
+function autoPreco(){ const p = preco($("#s-funcao").value, $("#s-periodo").value, $("#s-dia").value); const ton = isTon($("#s-navio").value.trim().toUpperCase(), $("#s-desc").value);
   $("#s-valor").value = ton ? 0 : p ? p.valor : ""; $("#s-custo").value = p ? p.custo : ""; preview(); }
-function preview(){ const n = SF.editing ? 1 : SF.people.length + ($("#s-pessoa").value.trim() ? 1 : 0); const ton = isTon($("#s-navio").value.trim().toUpperCase());
+function preview(){ const n = SF.editing ? 1 : SF.people.length + ($("#s-pessoa").value.trim() ? 1 : 0); const ton = isTon($("#s-navio").value.trim().toUpperCase(), $("#s-desc").value);
   const v = +$("#s-valor").value || 0, c = +$("#s-custo").value || 0;
   $("#s-valor").disabled = ton; $("#s-fat").disabled = ton;
   $("#s-preview").textContent = n ? `${n} diária${n>1?"s":""}: ${ton ? "navio por tonelagem (cobrança no final do navio)" : "cobrar " + R(v*n)} · pagar ${R(c*n)} · paga na sexta ${fd(fridayOf($("#s-data").value || today()))}` : (ton ? "Navio por tonelagem: só o valor a pagar ao prestador é lançado." : !v && !c ? "Sem preço na tabela para essa combinação; digite os valores." : ""); }
 $("#s-data").addEventListener("change", () => { autoDia(); autoPreco(); });
 $("#s-navio").addEventListener("change", () => { if (!SF.editing) autoPreco(); else preview(); });
+$("#s-desc").addEventListener("change", () => { if (!SF.editing) autoPreco(); else preview(); });
 ["#s-funcao","#s-periodo","#s-dia"].forEach(s => $(s).addEventListener("change", autoPreco));
 ["#s-valor","#s-custo"].forEach(s => $(s).addEventListener("input", preview));
 function renderPeople(){ const box = $("#s-people"), inp = $("#s-pessoa");
@@ -861,7 +871,7 @@ $("#s-form").addEventListener("submit", async e => {
     funcao:$("#s-funcao").value, periodo:$("#s-periodo").value, dia:$("#s-dia").value, descricao:$("#s-desc").value.trim(),
     valor:+$("#s-valor").value || 0, custo:+$("#s-custo").value || 0, fat:$("#s-fat").value, pag:$("#s-pag").value };
   if (base.pag === "PAGO") base.pagoEm = fridayOf(base.data);
-  if (isTon(base.navio)) base.valor = 0;
+  if (isTon(base.navio, base.descricao)) base.valor = 0;
   const btn = $("#s-submit"); btn.disabled = true;
   try {
     if (SF.editing){
@@ -990,9 +1000,12 @@ function openNavio(nome, refresh){
   const n = navioStats().find(x => x.nome === nome); if (!n) return; S.dlgNavio = nome; const key = n.key || slug(nome);
   const serv = allServ().filter(s => s.navio === nome);
   const porFunc = {}; for (const s of serv){ const k = cap(s.funcao) + " " + s.periodo + (s.dia !== "Normal" ? " (" + s.dia + ")" : ""); const o = porFunc[k] ||= {q:0,v:0,c:0}; o.q++; o.v += +s.valor||0; o.c += +s.custo||0; }
+  const tiposServ = Object.values(serv.reduce((m, s) => { const k = normServ(s.descricao); if (!k) return m; const o = m[k] ||= {k, q:0, nomes:{}}; o.q++; o.nomes[s.descricao.trim()] = (o.nomes[s.descricao.trim()] || 0) + 1; return m; }, {}))
+    .map(o => ({k:o.k, q:o.q, nome:Object.entries(o.nomes).sort((a,b) => b[1] - a[1])[0][0]})).sort((a,b) => b.q - a.q);
+  const tonTxt = n.toneladas ? n.toneladas.toLocaleString("pt-BR") + " t × " + R(n.precoTon) + (n.adicional ? " + " + R(n.adicional) : "") : "defina toneladas e preço";
   const body = `
     <div class="kpis">
-      <div class="kpi"><div class="lbl">${n.ton ? "Contratado (tonelagem)" : "Serviços"}</div><div class="v">${R(n.bruto)}</div><div class="s">${n.ton ? (n.toneladas ? n.toneladas.toLocaleString("pt-BR") + " t × " + R(n.precoTon) + (n.adicional ? " + " + R(n.adicional) : "") : "defina toneladas e preço") : n.nServ + " diárias"}</div></div>
+      <div class="kpi"><div class="lbl">${n.ton ? (n.misto ? "Tonelagem + diárias" : "Contratado (tonelagem)") : "Serviços"}</div><div class="v">${R(n.bruto)}</div><div class="s">${n.ton ? (n.misto ? `tonelagem ${R(n.brutoTon)} (${tonTxt}) · diárias ${R(n.brutoDia)}` : tonTxt) : n.nServ + " diárias"}</div></div>
       <div class="kpi"><div class="lbl">Faturado</div><div class="v">${R(n.faturado)}</div><div class="s">${n.aFaturar > .5 ? "falta " + R(n.aFaturar) : "tudo faturado"}</div></div>
       <div class="kpi"><div class="lbl">Custos</div><div class="v">${R(n.custoTotal)}</div><div class="s">equipe ${R(n.custo)} (${n.nServ} diárias) · outros ${R(n.outros)}</div></div>
       <div class="kpi"><div class="lbl">${n.ton && !n.finalizado ? "Resultado parcial" : "Resultado"}</div><div class="v" style="color:${n.lucro < 0 ? "var(--bad)" : "var(--good)"}">${R(n.lucro)}</div><div class="s">imposto ${imposto()}%${n.margem != null ? " · margem " + Math.round(n.margem*100) + "%" : ""} · recebido ${R(n.recebido)}</div></div>
@@ -1004,6 +1017,9 @@ function openNavio(nome, refresh){
         <div class="fld" data-ton><label for="mod-preco">Preço por tonelada</label><input type="number" step="0.0001" id="mod-preco" value="${n.precoTon || ""}"></div>
         <div class="fld" data-ton><label for="mod-adic">Adicional fixo</label><input type="number" step="0.01" id="mod-adic" value="${n.adicional || ""}"></div>
         <div class="fld" data-ton><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="mod-fim" ${n.finalizado ? "checked" : ""}> serviço finalizado</label></div>
+        ${tiposServ.length > 1 ? `<div class="fld wide" data-ton style="grid-column:1/-1"><label>Quais serviços entram na tonelagem</label>
+          <div class="row" style="flex-wrap:wrap;gap:6px 18px">${tiposServ.map(t => `<label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" data-tonserv="${esc(t.k)}" ${!n.ton || !n.misto || n.servicosTon.map(normServ).includes(t.k) ? "checked" : ""}> ${esc(t.nome)} <span class="hint">(${t.q})</span></label>`).join("")}</div>
+          <p class="hint">Desmarcados são cobrados por diária, pela tabela de preços (ex.: pré-lingamento por tonelagem e descarga por diária).</p></div>` : ""}
         <div class="fld"><button class="btn" type="submit">Salvar</button></div>
       </form>
     </div>
@@ -1029,7 +1045,7 @@ function openNavio(nome, refresh){
       <div class="tbl-wrap"><table><thead><tr><th>Função / período</th><th class="n">Qtd</th><th class="n">Cobrado</th><th class="n">Custo</th></tr></thead><tbody>${Object.entries(porFunc).sort((a,b)=>b[1].v-a[1].v).map(([k,o]) => `<tr><td>${esc(k)}</td><td class="n">${o.q}</td><td class="n">${R(o.v)}</td><td class="n">${R(o.c)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nenhum serviço lançado para este navio.</td></tr>`}</tbody></table></div>
       <p style="margin-top:8px"><a href="#servicos" id="nv-ver">Ver lançamentos deste navio</a></p>
     </div>`;
-  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor","rl-de","rl-ate","rl-serv","rl-comp"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
+  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor","rl-de","rl-ate","rl-serv","rl-comp","nf-parte"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
   else showDialog(nome, body);
   $$("#nf-form input, #nf-form textarea, #nf-form select, #cu-form input, #rl-form input, #rl-form select").forEach(el => el.addEventListener("input", () => el.dataset.dirty = "1"));
   bindRelForm(n);
@@ -1038,10 +1054,20 @@ function openNavio(nome, refresh){
   togTon(); $("#mod-tipo").onchange = togTon;
   $("#mod-form").onsubmit = async e => { e.preventDefault(); if (!canWrite) return;
     const ton = $("#mod-tipo").value === "tonelagem";
-    await merge("config", "navios", {items:{[key]:{nome, modalidade:ton ? "tonelagem" : "diaria", toneladas:+$("#mod-ton").value || 0, precoTon:+$("#mod-preco").value || 0, adicional:+$("#mod-adic").value || 0, finalizado:$("#mod-fim").checked}}}, {items:{}});
-    if (ton){ const its = serv.filter(s => +s.valor); if (its.length) await patchServ(its, {valor:0}); }
-    toast(ton ? "Navio salvo como cobrança por tonelagem." : "Navio salvo como cobrança por diária.");
-    if (!ton && n.ton) toast("Navio voltou para diária. Os lançamentos antigos estão com valor cobrado zero; edite-os se precisar.");
+    const marcados = $$("#mod-form [data-tonserv]").filter(c => c.checked).map(c => c.dataset.tonserv);
+    if (ton && tiposServ.length > 1 && !marcados.length){ toast("Marque pelo menos um serviço para a tonelagem, ou escolha Por diária."); return; }
+    const lista = ton && tiposServ.length > 1 && marcados.length < tiposServ.length ? tiposServ.filter(t => marcados.includes(t.k)).map(t => t.nome) : [];
+    const cobreTon = s => ton && (!lista.length || lista.map(normServ).includes(normServ(s.descricao)));
+    await merge("config", "navios", {items:{[key]:{nome, modalidade:ton ? "tonelagem" : "diaria", servicosTon:lista, toneladas:+$("#mod-ton").value || 0, precoTon:+$("#mod-preco").value || 0, adicional:+$("#mod-adic").value || 0, finalizado:$("#mod-fim").checked}}}, {items:{}});
+    // Serviços da tonelagem ficam com valor cobrado zero; os cobrados por diária que estiverem zerados voltam ao preço da tabela
+    const zerar = serv.filter(s => cobreTon(s) && +s.valor);
+    if (zerar.length) await patchServ(zerar, {valor:0});
+    const repor = serv.filter(s => !cobreTon(s) && !+s.valor), semPreco = [];
+    const porValor = {}; for (const s of repor){ const p = preco(s.funcao, s.periodo, s.dia || "Normal"); if (p && p.valor) (porValor[p.valor] ||= []).push(s); else semPreco.push(s); }
+    for (const [v, its] of Object.entries(porValor)) await patchServ(its, {valor:+v});
+    toast(!ton ? "Navio salvo como cobrança por diária." : lista.length ? `Navio misto: ${lista.join(", ")} por tonelagem; o resto por diária.` : "Navio salvo como cobrança por tonelagem.");
+    if (repor.length - semPreco.length) setTimeout(() => toast(`${repor.length - semPreco.length} diárias voltaram ao preço da tabela.`), 3400);
+    if (semPreco.length) setTimeout(() => toast(`${semPreco.length} diárias sem preço na tabela ficaram com valor zero; edite-as na aba Serviços.`), 6800);
   };
   $("#cu-form").onsubmit = async e => { e.preventDefault(); if (!canWrite) return;
     const c = {data:$("#cu-data").value, descricao:$("#cu-desc").value.trim(), valor:+$("#cu-valor").value || 0};
@@ -1086,32 +1112,35 @@ const ORD_PER = ["07x19","07x13","13x19","07x01","19x07","19x01","01x07"];
 
 function relOpcoes(){ return {de:$("#rl-de")?.value || "", ate:$("#rl-ate")?.value || "", servico:$("#rl-serv")?.value || "", compl:($("#rl-comp")?.value || "").trim(), soAberto:!!$("#rl-aberto")?.checked}; }
 function relDados(n, o){
-  const T = tonSet(), ton = n.ton;
+  const T = tonSet();
   const linhas = allServ().filter(s => s.navio === n.nome && (!o.de || s.data >= o.de) && (!o.ate || s.data <= o.ate)
-      && (!o.servico || (s.descricao || "") === o.servico) && (!o.soAberto || s.fat !== "FATURADO"))
+      && (!o.servico || (o.servico === "__dia" ? !T.has(s) : o.servico === "__ton" ? T.has(s) : (s.descricao || "") === o.servico)) && (!o.soAberto || T.has(s) || s.fat !== "FATURADO"))
     .sort((a,b) => a.data.localeCompare(b.data) || ORD_PER.indexOf(a.periodo) - ORD_PER.indexOf(b.periodo) || (a.funcao||"").localeCompare(b.funcao||"") || (a.nome||"").localeCompare(b.nome||"", "pt"));
+  // Navio misto: linhas da tonelagem (sem valor por diária) e linhas cobradas por diária
+  const ehTon = s => T.has(s);
+  const linhasDia = linhas.filter(s => !ehTon(s)), temTon = linhas.some(ehTon), temDia = linhasDia.length > 0;
   const colunas = [
     {h:"Data", k:"data", w:12, pw:18, al:"center"}, {h:"Terminal", k:"terminal", w:14, pw:22}, {h:"Função", k:"funcao", w:14, pw:26},
     {h:"Período", k:"periodo", w:10, pw:16, al:"center"}, {h:"Serviço", k:"descricao", w:28}, {h:"Prestador", k:"nome", w:20, pw:34},
     {h:"Dia", k:"dia", w:10, pw:16, al:"center"}, {h:"Requisitante", k:"requisitante", w:26, pw:48}];
-  if (!ton) colunas.push({h:"Valor", k:"valor", w:15, pw:26, al:"right", moeda:true});
+  if (temDia) colunas.push({h:"Valor", k:"valor", w:15, pw:26, al:"right", moeda:true});
   const val = s => vCob(s, T);
   const grupos = {};
-  for (const s of linhas){ const k = [s.funcao, s.periodo, s.dia || "Normal", ton ? "" : val(s)].join("|");
-    const g = grupos[k] ||= {desc:`${cap(s.funcao)} ${s.periodo}${s.dia && s.dia !== "Normal" ? " · " + s.dia : ""}`, q:0, unit:ton ? null : val(s), sub:0}; g.q++; g.sub += ton ? 0 : val(s); }
+  for (const s of linhasDia){ const k = [s.funcao, s.periodo, s.dia || "Normal", val(s)].join("|");
+    const g = grupos[k] ||= {desc:`${cap(s.funcao)} ${s.periodo}${s.dia && s.dia !== "Normal" ? " · " + s.dia : ""}`, q:0, unit:val(s), sub:0}; g.q++; g.sub += val(s); }
   const resumo = Object.values(grupos).sort((a,b) => b.sub - a.sub || b.q - a.q);
-  const total = ton ? n.bruto : sum(linhas, val);
+  const totalDia = sum(linhasDia, val), totalTon = temTon ? (n.brutoTon || 0) : 0, total = totalDia + totalTon;
   const datas = linhas.map(s => s.data);
   const de = datas[0] || o.de, ate = datas[datas.length - 1] || o.ate;
   const p = fiscal().prestador || {};
-  return {linhas, colunas, resumo, total, ton, n, val,
+  return {linhas, linhasDia, colunas, resumo, total, totalDia, totalTon, ton:temTon, dia:temDia, ehTon, n, val,
     titulo:n.nome + (o.compl ? " · " + o.compl : ""),
-    subtitulo:`${de === ate ? "Data: " + fd(de) : "Período: " + fd(de) + " a " + fd(ate)}  ·  ${linhas.length} diária${linhas.length === 1 ? "" : "s"}${o.servico ? "  ·  " + o.servico : ""}`,
+    subtitulo:`${de === ate ? "Data: " + fd(de) : "Período: " + fd(de) + " a " + fd(ate)}  ·  ${linhas.length} diária${linhas.length === 1 ? "" : "s"}${o.servico ? "  ·  " + ({__dia:"Serviços por diária", __ton:"Serviços da tonelagem"}[o.servico] || o.servico) : ""}`,
     empresa:p.razao || "4SIDES LOGISTICA E SERVIÇOS LTDA", cnpj:fmtCnpj(p.cnpj || "29927450000106"),
     emitido:new Date().toLocaleDateString("pt-BR"),
-    arquivo:("Relatório - " + n.nome + (o.compl ? " - " + o.compl : "")).replace(/[\\/:*?"<>|]+/g, "-")};
+    arquivo:("Relatório - " + n.nome + (o.compl ? " - " + o.compl : "")).replace(/[\/:*?"<>|]+/g, "-")};
 }
-const celTxt = (s, c, d) => c.k === "data" ? fd(s.data).slice(0,5) + "/" + s.data.slice(2,4) : c.moeda ? R(d.val(s)) : String(s[c.k] ?? "");
+const celTxt = (s, c, d) => c.k === "data" ? fd(s.data).slice(0,5) + "/" + s.data.slice(2,4) : c.moeda ? (d.ehTon(s) ? "tonelagem" : R(d.val(s))) : String(s[c.k] ?? "");
 
 function relFormHtml(n, serv){
   const servs = [...new Set(serv.map(s => s.descricao).filter(Boolean))].sort((a,b) => a.localeCompare(b, "pt"));
@@ -1120,9 +1149,9 @@ function relFormHtml(n, serv){
     <form class="f" id="rl-form" autocomplete="off" onsubmit="return false">
       <div class="fld"><label for="rl-de">De</label><input type="date" id="rl-de" value="${n.ini || ""}"></div>
       <div class="fld"><label for="rl-ate">Até</label><input type="date" id="rl-ate" value="${n.fim || ""}"></div>
-      <div class="fld"><label for="rl-serv">Serviço</label><select id="rl-serv"><option value="">Todos</option>${servs.map(s => `<option>${esc(s)}</option>`).join("")}</select></div>
+      <div class="fld"><label for="rl-serv">Serviço</label><select id="rl-serv"><option value="">Todos</option>${n.misto ? `<option value="__dia">Só os cobrados por diária</option><option value="__ton">Só a tonelagem</option>` : ""}${servs.map(s => `<option>${esc(s)}</option>`).join("")}</select></div>
       <div class="fld"><label for="rl-comp">Complemento do título</label><input id="rl-comp" placeholder="Ex.: Operação"></div>
-      ${n.ton ? "" : `<div class="fld"><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="rl-aberto"> só o que falta faturar</label></div>`}
+      ${n.ton && !n.misto ? "" : `<div class="fld"><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="rl-aberto"> só o que falta faturar</label></div>`}
       <div class="fld"><div class="row"><button class="btn pri" type="button" id="rl-pdf">Baixar PDF</button><button class="btn" type="button" id="rl-xls">Baixar Excel</button></div></div>
     </form><p class="hint" id="rl-info" style="margin-top:8px"></p></div>`;
 }
@@ -1157,7 +1186,8 @@ async function relPdf(d, comoBlob){
   const cols = d.colunas;
   const body = d.linhas.map(s => cols.map(c => celTxt(s, c, d)));
   const colStyles = Object.fromEntries(cols.map((c, i) => [i, {halign:c.al || "left", ...(c.pw ? {cellWidth:c.pw} : {})}]));
-  const foot = d.ton ? null : [[{content:`TOTAL  ·  ${d.linhas.length} diária${d.linhas.length === 1 ? "" : "s"}`, colSpan:cols.length - 1, styles:{halign:"right"}}, {content:R(d.total), styles:{halign:"right"}}]];
+  const nd = d.linhasDia.length;
+  const foot = !d.dia ? null : [[{content:`${d.ton ? "TOTAL POR DIÁRIA" : "TOTAL"}  ·  ${nd} diária${nd === 1 ? "" : "s"}`, colSpan:cols.length - 1, styles:{halign:"right"}}, {content:R(d.totalDia), styles:{halign:"right"}}]];
   doc.autoTable({head:[cols.map(c => c.h)], body, foot:foot || undefined, showFoot:"lastPage", startY:TOPO, margin:{top:TOPO, left:M, right:M, bottom:16},
     theme:"plain", columnStyles:colStyles,
     styles:{font:"helvetica", fontSize:8.4, cellPadding:{top:1.9, bottom:1.9, left:2, right:2}, textColor:rgb(RC.tinta), lineColor:rgb(RC.linha), overflow:"linebreak", valign:"middle"},
@@ -1167,17 +1197,23 @@ async function relPdf(d, comoBlob){
     didDrawPage:cab});
   // Resumo à direita
   let y = doc.lastAutoTable.finalY + 8; const LR = 128;
-  const resumoBody = d.ton
-    ? [["Tonelagem", d.n.toneladas ? d.n.toneladas.toLocaleString("pt-BR", {maximumFractionDigits:3}) + " t" : "a definir"], ["Preço por tonelada", d.n.precoTon ? R(d.n.precoTon) : "a definir"], ...(d.n.adicional ? [["Adicional", R(d.n.adicional)]] : [])]
-    : d.resumo.map(g => [g.desc, String(g.q), R(g.unit), R(g.sub)]);
-  const resumoHead = d.ton ? [["Cobrança por tonelagem", ""]] : [["Resumo", "Qtd", "Unitário", "Subtotal"]];
-  if (y + 30 > H - 16){ doc.addPage(); y = TOPO; }
-  doc.autoTable({head:resumoHead, body:resumoBody, startY:y, margin:{top:TOPO, left:W - M - LR, right:M, bottom:16}, tableWidth:LR, theme:"plain",
-    styles:{font:"helvetica", fontSize:8.4, cellPadding:{top:1.7, bottom:1.7, left:2, right:2}, textColor:rgb(RC.tinta), lineColor:rgb(RC.linha)},
-    headStyles:{fillColor:rgb(RC.claro), textColor:rgb(RC.grafite), fontStyle:"bold", lineWidth:{bottom:0.4}, lineColor:rgb(RC.cinza)},
-    bodyStyles:{lineWidth:{bottom:0.15}}, columnStyles:d.ton ? {1:{halign:"right"}} : {1:{halign:"center", cellWidth:14}, 2:{halign:"right", cellWidth:26}, 3:{halign:"right", cellWidth:28}},
-    didParseCell:h => { if (h.section === "head" && h.column.index > 0) h.cell.styles.halign = d.ton ? "right" : h.column.index === 1 ? "center" : "right"; },
-    didDrawPage:cab});
+  const resumoTab = (ton, startY) => {
+    const head = ton ? [["Cobrança por tonelagem", ""]] : [["Resumo das diárias", "Qtd", "Unitário", "Subtotal"]];
+    const body = ton
+      ? [["Tonelagem", d.n.toneladas ? d.n.toneladas.toLocaleString("pt-BR", {maximumFractionDigits:3}) + " t" : "a definir"], ["Preço por tonelada", d.n.precoTon ? R(d.n.precoTon) : "a definir"], ...(d.n.adicional ? [["Adicional", R(d.n.adicional)]] : []), ...(d.dia ? [[{content:"Subtotal tonelagem", styles:{fontStyle:"bold"}}, {content:R(d.totalTon), styles:{fontStyle:"bold"}}]] : [])]
+      : d.resumo.map(g => [g.desc, String(g.q), R(g.unit), R(g.sub)]);
+    if (startY + 30 > H - 16){ doc.addPage(); startY = TOPO; }
+    doc.autoTable({head, body, startY, margin:{top:TOPO, left:W - M - LR, right:M, bottom:16}, tableWidth:LR, theme:"plain",
+      styles:{font:"helvetica", fontSize:8.4, cellPadding:{top:1.7, bottom:1.7, left:2, right:2}, textColor:rgb(RC.tinta), lineColor:rgb(RC.linha)},
+      headStyles:{fillColor:rgb(RC.claro), textColor:rgb(RC.grafite), fontStyle:"bold", lineWidth:{bottom:0.4}, lineColor:rgb(RC.cinza)},
+      bodyStyles:{lineWidth:{bottom:0.15}}, columnStyles:ton ? {1:{halign:"right"}} : {1:{halign:"center", cellWidth:14}, 2:{halign:"right", cellWidth:26}, 3:{halign:"right", cellWidth:28}},
+      didParseCell:h => { if (h.section === "head" && h.column.index > 0) h.cell.styles.halign = ton ? "right" : h.column.index === 1 ? "center" : "right"; },
+      didDrawPage:cab});
+    return doc.lastAutoTable.finalY;
+  };
+  if (d.dia) y = resumoTab(false, y) + 6;
+  if (d.ton) y = resumoTab(true, y) + 6;
+  doc.lastAutoTable.finalY = y - 6;
   y = doc.lastAutoTable.finalY + 3;
   if (y + 13 > H - 16){ doc.addPage(); cab(); y = TOPO; }
   cor("tinta", "setFillColor"); doc.rect(W - M - LR, y, LR, 11, "F");
@@ -1223,16 +1259,16 @@ async function relXlsx(d, comoBlob){
   d.linhas.forEach((s, idx) => { const row = ws.getRow(r); row.height = 17;
     cols.forEach((c, i) => { const cell = row.getCell(i + 1);
       if (c.k === "data"){ const [y, m, dd] = s.data.split("-").map(Number); cell.value = new Date(Date.UTC(y, m - 1, dd)); cell.numFmt = "dd/mm/yyyy"; }
-      else if (c.moeda){ cell.value = d.val(s); cell.numFmt = '"R$" #,##0.00'; }
+      else if (c.moeda){ if (d.ehTon(s)) cell.value = "tonelagem"; else { cell.value = d.val(s); cell.numFmt = '"R$" #,##0.00'; } }
       else cell.value = s[c.k] ?? "";
       cell.font = font(); cell.alignment = {horizontal:c.al || "left", vertical:"middle"};
       cell.border = {bottom:borda(RC.linha, "hair")}; if (idx % 2) cell.fill = fill(RC.zebra); });
     r++; });
   const ult = r - 1;
-  if (!d.ton){ const row = ws.getRow(r); row.height = 22;
+  if (d.dia){ const row = ws.getRow(r); row.height = 22; const nd = d.linhasDia.length;
     ws.mergeCells(`A${r}:${L(nc - 1)}${r}`);
-    const lab = row.getCell(1); lab.value = `TOTAL  ·  ${d.linhas.length} diária${d.linhas.length === 1 ? "" : "s"}`; lab.alignment = {horizontal:"right", vertical:"middle"};
-    const tot = row.getCell(nc); tot.value = {formula:`SUM(${L(nc)}8:${L(nc)}${ult})`, result:d.total}; tot.numFmt = '"R$" #,##0.00'; tot.alignment = {horizontal:"right", vertical:"middle"};
+    const lab = row.getCell(1); lab.value = `${d.ton ? "TOTAL POR DIÁRIA" : "TOTAL"}  ·  ${nd} diária${nd === 1 ? "" : "s"}`; lab.alignment = {horizontal:"right", vertical:"middle"};
+    const tot = row.getCell(nc); tot.value = {formula:`SUM(${L(nc)}8:${L(nc)}${ult})`, result:d.totalDia}; tot.numFmt = '"R$" #,##0.00'; tot.alignment = {horizontal:"right", vertical:"middle"};
     for (let i = 1; i <= nc; i++){ const c = row.getCell(i); c.font = font({bold:true, size:11}); c.fill = fill(RC.claro); c.border = {top:borda(RC.tinta, "medium")}; }
     r++; }
   // Resumo (últimas colunas, à direita)
@@ -1240,16 +1276,19 @@ async function relXlsx(d, comoBlob){
   const a = nc - 3, rr = (lab, q, u, s, est = {}) => { const row = ws.getRow(r); row.height = 17;
     ws.mergeCells(`${L(a - 1)}${r}:${L(a)}${r}`);
     [[a - 1, lab, "left"], [a, undefined, "left"], [a + 1, q, "center"], [a + 2, u, "right"], [a + 3, s, "right"]].forEach(([ci, v, h]) => { const c = row.getCell(ci); if (v !== undefined) c.value = v; c.font = font(est.font || {}); c.alignment = {horizontal:h, vertical:"middle"};
-      if (typeof v === "number" && ci > a + 1) c.numFmt = '"R$" #,##0.00'; if (ci === a + 1 && typeof v === "number" && d.ton) c.numFmt = '#,##0.000 "t"';
+      if (typeof v === "number" && ci > a + 1) c.numFmt = '"R$" #,##0.00'; if (ci === a + 1 && typeof v === "number" && est.ton) c.numFmt = '#,##0.000 "t"';
       if (est.fill) c.fill = fill(est.fill); c.border = est.border || {bottom:borda(RC.linha, "hair")}; });
     r++; };
-  if (d.ton){
-    rr("Cobrança por tonelagem", "Toneladas", "Preço/t", "Valor", {font:{bold:true, color:{argb:"FF" + RC.grafite}}, fill:RC.claro, border:{bottom:borda(RC.cinza)}});
-    rr("Tonelagem do navio", d.n.toneladas || 0, d.n.precoTon || 0, (d.n.toneladas || 0) * (d.n.precoTon || 0));
-    if (d.n.adicional) rr("Adicional", "", "", d.n.adicional);
-  } else {
-    rr("Resumo", "Qtd", "Unitário", "Subtotal", {font:{bold:true, color:{argb:"FF" + RC.grafite}}, fill:RC.claro, border:{bottom:borda(RC.cinza)}});
+  const cabRes = {font:{bold:true, color:{argb:"FF" + RC.grafite}}, fill:RC.claro, border:{bottom:borda(RC.cinza)}};
+  if (d.dia){
+    rr(d.ton ? "Resumo das diárias" : "Resumo", "Qtd", "Unitário", "Subtotal", cabRes);
     d.resumo.forEach(g => rr(g.desc, g.q, g.unit, g.sub));
+    if (d.ton) r += 1;
+  }
+  if (d.ton){
+    rr("Cobrança por tonelagem", "Toneladas", "Preço/t", "Valor", cabRes);
+    rr("Tonelagem do navio", d.n.toneladas || 0, d.n.precoTon || 0, (d.n.toneladas || 0) * (d.n.precoTon || 0), {ton:true});
+    if (d.n.adicional) rr("Adicional", "", "", d.n.adicional);
   }
   r += 1;
   const tr = ws.getRow(r); tr.height = 26; ws.mergeCells(`${L(a - 1)}${r}:${L(nc - 1)}${r}`);
@@ -1278,6 +1317,7 @@ const preencher = (t, v) => String(t).replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m)
 const blobB64 = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = erro; fr.readAsDataURL(b); });
 
 function abrirEnvio(n, key, f, relOpt){
+  if (f.parte === "dia" || f.parte === "ton") relOpt = {...(relOpt || {}), servico:"__" + f.parte};
   S.dlgNavio = null; // não deixar a atualização em tempo real redesenhar o navio por cima deste formulário
   const tk = Object.keys(tomadores()).find(k => digits(tomadores()[k].cnpj) === digits(f.tomador?.cnpj));
   const tom = tk ? tomadores()[tk] : {};
@@ -1398,21 +1438,29 @@ function fatRow(f){
   return `<tr><td>${esc(f.nf) || '<span class="muted">–</span>'}${f.chave ? `<div class="hint mono" title="Chave de acesso">${esc(f.chave.slice(0,10))}…</div>` : ""}</td><td class="num">${fd(f.data)}</td><td>${esc(f.tomador?.nome || "")}</td><td class="n">${R(f.valor)}</td>
     <td><span class="chip ${c}">${t}</span> ${rec}${f.enviadoEm ? ` <span class="chip good" title="${esc("Para: " + (f.enviadoPara || ""))}">E-mail enviado ${fd(f.enviadoEm)}</span>` : ""}${f.erro ? `<div class="hint" style="color:var(--bad);max-width:40ch">${esc(f.erro)}</div>` : ""}</td><td class="act">${acts}</td></tr>`;
 }
-function descPadrao(n, serv){
+function descPadrao(n, serv, parte){
+  if (n.misto && parte){ const T = tonSet(); serv = parte === "dia" ? serv.filter(s => !T.has(s)) : parte === "ton" ? serv.filter(s => T.has(s)) : serv; }
   const tpl = fiscal().servico?.descricao || "Prestação de serviços portuários de movimentação de carga no navio {navio}, período de {inicio} a {fim}.{toneladas}";
   const por = {}; for (const s of serv){ const k = cap(s.funcao) + " " + s.periodo; por[k] = (por[k] || 0) + 1; }
   const servicos = serv.length ? serv.length + " diárias (" + Object.entries(por).map(([k,q]) => q + " " + k).join(", ") + ")" : "";
-  const toneladas = n.ton && n.toneladas ? ` Tonelagem: ${n.toneladas.toLocaleString("pt-BR")} t × ${R(n.precoTon)}/t${n.adicional ? " + adicional " + R(n.adicional) : ""}.` : "";
+  const toneladas = n.ton && n.toneladas && parte !== "dia" ? ` Tonelagem: ${n.toneladas.toLocaleString("pt-BR")} t × ${R(n.precoTon)}/t${n.adicional ? " + adicional " + R(n.adicional) : ""}.` : "";
   return tpl.replace(/\{navio\}/g, n.nome).replace(/\{inicio\}/g, fd(n.ini)).replace(/\{fim\}/g, fd(n.fim)).replace(/\{servicos\}/g, servicos).replace(/\{toneladas\}/g, toneladas).trim();
 }
+const valorParte = (n, parte) => parte === "dia" ? n.aFaturarServ : parte === "ton" ? n.brutoTon : n.aFaturar;
 function fatFormHtml(n, serv){
   const tms = Object.entries(tomadores()); const fx = fiscal(); const falta = fiscalFaltando();
   const ultimo = Object.values(naviosCfg()).find(c => c.nome === n.nome)?.tomador;
+  const parte0 = n.misto ? (n.aFaturarServ > .5 ? "dia" : "ton") : null;
+  const valor0 = n.misto ? valorParte(n, parte0) : n.aFaturar;
   return `<form class="f" id="nf-form" autocomplete="off">
     <div class="fld" style="grid-column:span 2"><label for="nf-tom">Cliente (tomador)</label><select id="nf-tom">${tms.length ? tms.map(([k,t]) => `<option value="${k}" ${k === ultimo ? "selected" : ""}>${esc(t.nome)} · ${fmtCnpj(t.cnpj)}</option>`).join("") : `<option value="">Cadastre o cliente em Cadastros</option>`}</select></div>
     <div class="fld"><label for="nf-comp">Competência</label><input type="date" id="nf-comp" value="${n.fim || today()}" required></div>
-    <div class="fld"><label for="nf-valor">Valor da nota</label><input type="number" step="0.01" id="nf-valor" value="${n.aFaturar > .5 ? n.aFaturar.toFixed(2) : ""}" required></div>
-    <div class="fld wide"><label for="nf-desc">Descrição do serviço na nota</label><textarea id="nf-desc" rows="3">${esc(descPadrao(n, serv))}</textarea></div>
+    ${n.misto ? `<div class="fld"><label for="nf-parte">O que faturar</label><select id="nf-parte">
+      <option value="dia" ${parte0 === "dia" ? "selected" : ""}>Diárias · ${R(n.aFaturarServ)} a faturar</option>
+      <option value="ton" ${parte0 === "ton" ? "selected" : ""}>Tonelagem · ${R(n.brutoTon)}</option>
+      <option value="tudo">Tudo junto · ${R(n.aFaturar)}</option></select></div>` : ""}
+    <div class="fld"><label for="nf-valor">Valor da nota</label><input type="number" step="0.01" id="nf-valor" value="${valor0 > .5 ? valor0.toFixed(2) : ""}" required></div>
+    <div class="fld wide"><label for="nf-desc">Descrição do serviço na nota</label><textarea id="nf-desc" rows="3">${esc(descPadrao(n, serv, parte0))}</textarea></div>
     <div class="fld wide row">
       <button class="btn pri" type="submit" id="nf-emit" ${emissorOk() && !falta.length && tms.length ? "" : "disabled"}>Emitir NFS-e${S.emissor.ambiente === "producao" ? "" : " de teste"}</button>
       <span class="hint">${falta.length ? "Para emitir, preencha em Cadastros: " + falta.join(", ") + "." : !emissorOk() ? "Emissor do PC não conectado." : S.emissor.ambiente === "producao" ? `Será emitida em produção com ISS ${fx.servico?.aliqISS ?? "?"}% · código ${esc(fx.servico?.cTribNac)}.` : "Ambiente de homologação: a nota é só de teste e não conta como faturada."}</span>
@@ -1432,7 +1480,13 @@ function fiscalFaltando(){
   if ((p.regime ?? "3") == "3" && vazio(s.pTotTribSN)) m.push("% de tributos do Simples");
   return m;
 }
-function bindFatForm(n, key, serv){
+function bindFatForm(n, key, servTodos){
+  // Navio misto: a parte escolhida define valor, descrição e quais lançamentos ficam como faturados
+  const T = tonSet(), parte = () => n.misto ? $("#nf-parte").value : null;
+  const servDa = pt => pt === "dia" ? servTodos.filter(s => !T.has(s)) : pt === "ton" ? servTodos.filter(s => T.has(s)) : servTodos;
+  let serv = servDa(parte());
+  if (n.misto) $("#nf-parte").onchange = () => { const pt = parte(); serv = servDa(pt); const v = valorParte(n, pt);
+    $("#nf-valor").value = v > .5 ? v.toFixed(2) : ""; $("#nf-desc").value = descPadrao(n, servTodos, pt); };
   const tomSel = () => { const k = $("#nf-tom").value; return k ? {k, ...tomadores()[k]} : null; };
   $("#nf-manual").onclick = async () => { if (!canWrite) return; const t = tomSel();
     const fid = uid(); await merge("config", "navios", {items:{[key]:{nome, faturas:{[fid]:{status:"manual", nf:$("#nf-num").value.trim(), data:$("#nf-data").value || today(), valor:+$("#nf-valor").value || 0, recebido:false, tomador:t ? {cnpj:t.cnpj, nome:t.nome} : null}}}}}, {items:{}});
@@ -1446,7 +1500,7 @@ function bindFatForm(n, key, serv){
     b.disabled = true; b.textContent = "Emitindo…";
     const fid = uid();
     const req = montarPedido(fid, t, valor, $("#nf-comp").value, $("#nf-desc").value.trim());
-    await merge("config", "navios", {items:{[key]:{nome, tomador:t.k, faturas:{[fid]:{status:"emitindo", data:today(), valor, recebido:false, tomador:{cnpj:t.cnpj, nome:t.nome}, descricao:req.servico.descricao, competencia:req.competencia, pedido:req}}}}}, {items:{}});
+    await merge("config", "navios", {items:{[key]:{nome, tomador:t.k, faturas:{[fid]:{status:"emitindo", data:today(), valor, recebido:false, ...(parte() ? {parte:parte()} : {}), tomador:{cnpj:t.cnpj, nome:t.nome}, descricao:req.servico.descricao, competencia:req.competencia, pedido:req}}}}}, {items:{}});
     await enviarEmissao(key, fid, req, serv);
   };
 }
