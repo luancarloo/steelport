@@ -1076,7 +1076,7 @@ const carregaJs = url => LIBS[url] ||= new Promise((ok, erro) => { const s = doc
 let logoCache = null;
 async function logoDataUrl(){ if (logoCache) return logoCache; const b = await (await fetch("logo-4sides.png", {cache:"force-cache"})).blob();
   return logoCache = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); }
-async function logoJpeg(){ const src = await logoDataUrl(); const img = new Image(); img.src = src; await img.decode();
+async function logoJpeg(){ const src = await logoDataUrl(); const img = new Image(); await new Promise((ok, erro) => { img.onload = ok; img.onerror = erro; img.src = src; });
   const c = document.createElement("canvas"); c.width = c.height = 300; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 300, 300); x.drawImage(img, 0, 0, 300, 300); return c.toDataURL("image/jpeg", 0.9); }
 function salvaBlob(nome, blob){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 // Paleta tirada da logo (preto e cinza da rosa dos ventos)
@@ -1137,7 +1137,7 @@ function bindRelForm(n){
   $("#rl-xls").onclick = e => run(e.target, relXlsx, "Baixar Excel");
 }
 
-async function relPdf(d){
+async function relPdf(d, comoBlob){
   await carregaJs(CDN + "jspdf/2.5.1/jspdf.umd.min.js"); await carregaJs(CDN + "jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
   const logo = await logoJpeg();
   const doc = new window.jspdf.jsPDF({orientation:"landscape", unit:"mm", format:"a4", compress:true});
@@ -1188,10 +1188,11 @@ async function relPdf(d){
   for (let i = 1; i <= pags; i++){ doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); cor("cinza");
     cor("linha", "setDrawColor"); doc.setLineWidth(0.2); doc.line(M, H - 10.5, W - M, H - 10.5);
     doc.text(`${d.empresa}  ·  ${d.n.nome}`, M, H - 6.5); doc.text(`Página ${i} de ${pags}`, W - M, H - 6.5, {align:"right"}); }
+  if (comoBlob) return doc.output("blob");
   doc.save(d.arquivo + ".pdf");
 }
 
-async function relXlsx(d){
+async function relXlsx(d, comoBlob){
   await carregaJs(CDN + "exceljs/4.4.0/exceljs.min.js");
   const logo = await logoDataUrl();
   const wb = new window.ExcelJS.Workbook(); wb.creator = "4Sides"; wb.created = new Date();
@@ -1257,7 +1258,76 @@ async function relXlsx(d){
   for (let i = a - 1; i <= nc; i++) tr.getCell(i).fill = fill(RC.tinta);
   ws.pageSetup.printArea = `A1:${L(nc)}${r}`;
   const buf = await wb.xlsx.writeBuffer();
-  salvaBlob(d.arquivo + ".xlsx", new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+  const blob = new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  if (comoBlob) return blob;
+  salvaBlob(d.arquivo + ".xlsx", blob);
+}
+
+/* ---------- ENVIO DO FATURAMENTO POR E-MAIL (pelo Outlook do PC, via emissor) ---------- */
+const EMAIL_ASSUNTO = "Faturamento {navio} · NFS-e {nf}";
+const EMAIL_CORPO = `Prezados,
+
+Segue em anexo a NFS-e nº {nf}, no valor de {valor}, referente aos serviços prestados no navio {navio} ({periodo}), junto com o relatório detalhado das diárias.
+
+Ficamos à disposição para qualquer dúvida.
+
+Atenciosamente,
+Luan
+4Sides Logística e Serviços`;
+const preencher = (t, v) => String(t).replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
+const blobB64 = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = erro; fr.readAsDataURL(b); });
+
+function abrirEnvio(n, key, f, relOpt){
+  S.dlgNavio = null; // não deixar a atualização em tempo real redesenhar o navio por cima deste formulário
+  const tk = Object.keys(tomadores()).find(k => digits(tomadores()[k].cnpj) === digits(f.tomador?.cnpj));
+  const tom = tk ? tomadores()[tk] : {};
+  const g = cfg("geral");
+  const d = relDados(n, relOpt || {});
+  const per = d.linhas.length ? (d.linhas[0].data === d.linhas[d.linhas.length - 1].data ? fd(d.linhas[0].data) : fd(d.linhas[0].data) + " a " + fd(d.linhas[d.linhas.length - 1].data)) : "";
+  const vars = {navio:n.nome, nf:f.nf || "", valor:R(f.valor), cliente:f.tomador?.nome || "", periodo:per};
+  const nomeNota = `NFS-e ${f.nf || f.chave.slice(-8)} - ${n.nome}.pdf`;
+  showDialog("Enviar faturamento · " + n.nome, `
+    <form class="f" id="em-envio" autocomplete="off" style="grid-template-columns:1fr">
+      <div class="fld"><label for="ev-para">Para</label><input id="ev-para" required placeholder="email@cliente.com.br; outro@cliente.com.br" value="${esc(tom.emailsFat || tom.email || "")}"></div>
+      <div class="fld"><label for="ev-cc">Cópia (opcional)</label><input id="ev-cc" value="${esc(tom.emailsCc || "")}"></div>
+      <div class="fld"><label for="ev-assunto">Assunto</label><input id="ev-assunto" required value="${esc(preencher(g.emailAssunto || EMAIL_ASSUNTO, vars))}"></div>
+      <div class="fld"><label for="ev-corpo">Mensagem</label><textarea id="ev-corpo" rows="11" required>${esc(preencher(g.emailCorpo || EMAIL_CORPO, vars))}</textarea></div>
+      <div class="fld"><span class="lbl" style="font-size:12px;color:var(--muted)">Anexos</span>
+        <label class="row" style="font-size:13px"><input type="checkbox" id="ev-nf" checked> ${esc(nomeNota)}</label>
+        <label class="row" style="font-size:13px"><input type="checkbox" id="ev-pdf" ${d.linhas.length ? "checked" : "disabled"}> ${esc(d.arquivo)}.pdf <span class="hint">(${d.linhas.length} diárias · ${R(d.total)})</span></label>
+        <label class="row" style="font-size:13px"><input type="checkbox" id="ev-xls" ${d.linhas.length ? "" : "disabled"}> ${esc(d.arquivo)}.xlsx</label>
+        <p class="hint">O relatório usa os filtros da seção "Relatório para o cliente" do navio.${d.ton ? "" : Math.abs(d.total - (+f.valor || 0)) > .5 && d.linhas.length ? ` <b style="color:var(--warn)">Atenção: o relatório soma ${R(d.total)} e a nota é de ${R(f.valor)}.</b>` : ""}</p></div>
+      <label class="row" style="font-size:13px"><input type="checkbox" id="ev-padrao"> usar este assunto e mensagem como padrão (troca o navio, a NF e o valor automaticamente)</label>
+      <div class="row"><button class="btn pri" type="submit" id="ev-ok">Enviar e-mail</button><button class="btn" type="button" id="ev-rasc">Abrir no Outlook para revisar</button></div>
+      <p class="hint" id="ev-msg">Sai pelo Outlook deste computador e fica nos Itens Enviados.${f.status === "teste" ? " <b>Esta é uma nota de teste (homologação).</b>" : ""}</p>
+    </form>`);
+  const run = async rascunho => {
+    const para = $("#ev-para").value.trim(); if (!para){ toast("Informe o e-mail do cliente."); return; }
+    const btns = [$("#ev-ok"), $("#ev-rasc")]; btns.forEach(b => b.disabled = true);
+    const msg = $("#ev-msg"); msg.textContent = "Preparando anexos…";
+    try {
+      const anexos = [];
+      if ($("#ev-pdf").checked) anexos.push({nome:d.arquivo + ".pdf", base64:await blobB64(await relPdf(d, true))});
+      if ($("#ev-xls").checked) anexos.push({nome:d.arquivo + ".xlsx", base64:await blobB64(await relXlsx(d, true))});
+      msg.textContent = rascunho ? "Abrindo no Outlook…" : "Enviando pelo Outlook…";
+      const args = {para, cc:$("#ev-cc").value.trim(), assunto:$("#ev-assunto").value.trim(), corpo:$("#ev-corpo").value, anexos,
+        ...($("#ev-nf").checked ? {chaveAcesso:f.chave, ambiente:f.ambiente, nomeNota} : {}), ...(rascunho ? {rascunho:"sim"} : {})};
+      const r = await mcp.callTool(EMISSOR, "enviar_email", args, {cache:false}); const p = r.payload || {};
+      if (!p.ok) throw new Error("o emissor não confirmou o envio");
+      // lembra os e-mails do cliente e, se pedido, o texto padrão
+      if (tk) await merge("config", "fiscal", {tomadores:{[tk]:{emailsFat:para, emailsCc:args.cc}}});
+      if ($("#ev-padrao").checked){ const inv = s => s.split(n.nome).join("{navio}").split(vars.valor).join("{valor}").split(vars.periodo || "\u0000").join("{periodo}").replace(new RegExp("\\b" + (vars.nf || "\u0000") + "\\b", "g"), "{nf}");
+        await merge("config", "geral", {emailAssunto:inv(args.assunto), emailCorpo:inv(args.corpo)}); }
+      if (rascunho){ msg.textContent = "Aberto no Outlook. Revise e clique em Enviar por lá."; toast("E-mail aberto no Outlook."); }
+      else { await merge("config", "navios", {items:{[key]:{faturas:{[f.id]:{enviadoEm:today(), enviadoPara:para + (args.cc ? " · cc " + args.cc : "")}}}}});
+        toast("Faturamento enviado para " + para + "."); $("#dlg").close(); setTimeout(() => openNavio(n.nome), 300); }
+    } catch (e) {
+      const t = e?.code === "tool_error" || e?.message ? (e.message || "") : String(e);
+      msg.innerHTML = `<span style="color:var(--bad)">Não foi enviado: ${esc(/desconhecida/.test(t) ? "o emissor deste PC está desatualizado. Rode o instalar.ps1 de novo." : t)}</span>`;
+    } finally { btns.forEach(b => b?.isConnected && (b.disabled = false)); }
+  };
+  $("#em-envio").onsubmit = e => { e.preventDefault(); run(false); };
+  $("#ev-rasc").onclick = () => run(true);
 }
 
 /* ---------- NFS-e (emissor local no PC) ---------- */
@@ -1320,12 +1390,13 @@ function fatRow(f){
   const rec = fatValida(f) ? (f.recebido ? `<span class="chip good">Recebida ${fd(f.recebidoEm)}</span>` : '<span class="chip info">A receber</span>') : "";
   const b = (act, label, cls = "") => `<button class="btn sm ${cls}" data-nfact="${act}" data-fid="${f.id}">${label}</button>`;
   let acts = "";
+  if ((st === "emitida" || st === "teste") && f.chave) acts += b("mail", f.enviadoEm ? "Reenviar e-mail" : "Enviar faturamento", f.enviadoEm ? "" : "pri");
   if (st === "emitida" || st === "teste") acts += (f.chave ? `<a class="btn sm" href="https://www.nfse.gov.br/ConsultaPublica/?tpc=1&amp;chave=${esc(f.chave)}" target="_blank" rel="noopener">Ver nota</a>` + b("pdf", "PDF") : "") + (st === "emitida" ? (f.recebido ? b("unrec", "Reabrir") : b("rec", "Recebi")) : "") + (f.chave ? b("cancel", "Cancelar NFS-e", "danger") : "");
   else if (st === "manual") acts += (f.recebido ? b("unrec", "Reabrir") : b("rec", "Recebi")) + b("del", "Excluir", "danger");
   else if (st === "erro" || st === "verificar") acts += b("retry", st === "erro" ? "Tentar de novo" : "Verificar emissão") + b("del", "Descartar", "danger");
   else if (st === "cancelada") acts += b("del", "Remover da lista", "danger");
   return `<tr><td>${esc(f.nf) || '<span class="muted">–</span>'}${f.chave ? `<div class="hint mono" title="Chave de acesso">${esc(f.chave.slice(0,10))}…</div>` : ""}</td><td class="num">${fd(f.data)}</td><td>${esc(f.tomador?.nome || "")}</td><td class="n">${R(f.valor)}</td>
-    <td><span class="chip ${c}">${t}</span> ${rec}${f.erro ? `<div class="hint" style="color:var(--bad);max-width:40ch">${esc(f.erro)}</div>` : ""}</td><td class="act">${acts}</td></tr>`;
+    <td><span class="chip ${c}">${t}</span> ${rec}${f.enviadoEm ? ` <span class="chip good" title="${esc("Para: " + (f.enviadoPara || ""))}">E-mail enviado ${fd(f.enviadoEm)}</span>` : ""}${f.erro ? `<div class="hint" style="color:var(--bad);max-width:40ch">${esc(f.erro)}</div>` : ""}</td><td class="act">${acts}</td></tr>`;
 }
 function descPadrao(n, serv){
   const tpl = fiscal().servico?.descricao || "Prestação de serviços portuários de movimentação de carga no navio {navio}, período de {inicio} a {fim}.{toneladas}";
@@ -1411,6 +1482,7 @@ async function fatAction(act, fid, n, key, serv, btn){
   if (act === "rec"){ const d = today(); await upd({recebido:true, recebidoEm:d});
     if ($("#nf-caixa")?.checked) await addCaixa({data:d, descricao:"Rec. " + n.nome, entrada:+f.valor, saida:0, tipo:"Recebido", obs:f.nf ? "NF " + f.nf : ""});
     toast("Recebimento registrado."); }
+  if (act === "mail"){ if (!emissorOk()){ toast("Emissor do PC não conectado."); return; } abrirEnvio(n, key, f, relOpcoes()); return; }
   if (act === "unrec"){ await upd({recebido:false, recebidoEm:null}); toast("Nota reaberta. Se lançou no caixa, ajuste lá também."); }
   if (act === "del"){ if (arm("Confirmar")) return; await upd(null); toast("Removida da lista."); }
   if (act === "retry"){ if (!emissorOk()){ toast("Emissor do PC não conectado."); return; } if (!f.pedido){ toast("Pedido original não encontrado. Descarte e emita de novo."); return; }
