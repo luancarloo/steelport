@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.35 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.37 · Acesso restrito</div>
   </div>
 </div>
 
@@ -9668,7 +9668,7 @@ function renderReport(){
     blsFat.forEach(bl=>{
       // BL de carga geral não tem bobina: cliente e navio vêm do banco de itens
       const dbCoils=_fatBobinasBL(bl);
-      const cliente=dbCoils[0]?.cliente||_fatBLCliente(bl)||'—';
+      const cliente=_fatClienteOficial(dbCoils[0]?.cliente||'')||_fatBLCliente(bl)||'—';
       const navio=dbCoils[0]?.navio||_fatBLNavio(bl)||'—';
       const fat=calcPeriodosBL(bl,periodoDias);
       if(!fat||!fat.periodos.length) return;
@@ -10062,7 +10062,7 @@ async function exportReportXLSX(){
     blsFat.forEach(bl=>{
       const dbCoils=_fatBobinasBL(bl);
       const cgIt0=_fatCgItens(bl)[0];
-      const cliente=dbCoils[0]?.cliente||_fatBLCliente(bl)||'';
+      const cliente=_fatClienteOficial(dbCoils[0]?.cliente||'')||_fatBLCliente(bl)||'';
       const navio=dbCoils[0]?.navio||_fatBLNavio(bl)||'';
       const viagem=dbCoils[0]?.viagem||'';
       const produto=dbCoils[0]?.produto||cgIt0?.produto||'';
@@ -11452,9 +11452,25 @@ async function confirmarDividirPilha(){
     falhas ? '#f59e0b' : '#22c55e', '#000');
 }
 
+// Ordem da tarifa de armazenagem, do mais específico para o mais geral:
+//   tarifa do PERÍODO do BL  (getTarifaPeriodo)
+//   → tarifa do BL
+//   → tarifa do CLIENTE, separada por tipo de carga (bobina / carga geral)
+//   → tarifa padrão do sistema
+// A tarifa por cliente é o que evita configurar BL a BL cada navio novo.
 function getTarifaBL(bl, tarifaGlobal){
   const v = _fatGet(getTarifaKey(bl));
-  return v !== null ? parseFloat(v) : tarifaGlobal;
+  if(v !== null) return parseFloat(v);
+  const t = _fatTarifaCliente(bl);
+  return t !== null ? t : tarifaGlobal;
+}
+function _fatTarifaCliente(bl){
+  const cad=_fatClienteCad(_fatBLCliente(bl));
+  if(!cad) return null;
+  const bruta = _fatBLSoCargaGeral(bl) ? (cad.tarifa_cg!==''&&cad.tarifa_cg!=null ? cad.tarifa_cg : cad.tarifa)
+                                       : cad.tarifa;
+  const n=parseFloat(String(bruta??'').toString().replace(',','.'));
+  return isNaN(n) ? null : n;
 }
 
 function carregarTarifa(){
@@ -11839,7 +11855,7 @@ function buildFatSelects(){
   const _cgIt=(typeof cgItems!=='undefined'&&Array.isArray(cgItems))?cgItems.filter(it=>String(it.armazem||'').trim()!==''):[];
   [...coilsDB,...records,...expedicoes,..._cgIt].forEach(r=>{
     if(r.navio)   navMap[normStr(r.navio)]=r.navio.trim();
-    if(r.cliente) cliMap[normStr(r.cliente)]=r.cliente.trim();
+    if(r.cliente){ const _of=_fatClienteOficial(r.cliente); cliMap[_of]=_of; }   // apelidos viram um nome só
     if(r.armazem) armMap[normStr(r.armazem)]=r.armazem.trim();
   });
 
@@ -12010,6 +12026,50 @@ function _fatCgLinhasNoDia(bl, diaStr){
   }).filter(l=>l.qtd>0 || l.peso_kg>0);
 }
 
+// ── 1º PERÍODO = LOTE INTEIRO ────────────────────────────────────────────────
+// A cobrança do primeiro período é pelo que ENTROU no armazém, não pelo que sobrou
+// nele. Caso real (BL K-8, KOSZALIN): 142 volumes / 294,3 t saíram entre 24 e 27/11
+// com a descarga fechando só em 28/11, e o 1º período cobrava 5.214,8 t em vez das
+// 5.509,1 t do lote. Do 2º período em diante continua valendo o estoque no primeiro
+// dia do período — aí o que já saiu realmente não ocupa armazém.
+function _fatCgPesoDescarregado(bl){
+  const itens=_fatCgItens(bl);
+  if(!itens.length) return 0;
+  const nb=_fatNorm(bl);
+  const D=(typeof cgDescargas!=='undefined'?cgDescargas:[]);
+  const soma=(desc,campo)=>(D||[])
+    .filter(r=>_fatNorm(r.bl)===nb && _fatNorm(r.descricao)===desc)
+    .reduce((a,r)=>a+(parseFloat(r[campo])||0),0);
+  let total=0;
+  for(const it of itens){
+    const d=_fatNorm(it.descricao);
+    const qtd=soma(d,'quantidade');
+    if(qtd<=0) continue;
+    const qtdTotal=parseFloat(it.qtd_total)||0, pesoTotal=parseFloat(it.peso)||0;
+    total += (qtdTotal>0 && pesoTotal>0) ? (pesoTotal/qtdTotal)*qtd : soma(d,'peso_kg');
+  }
+  return Math.max(0, Math.round(total));
+}
+
+// As mesmas linhas, para a tabela da fatura do 1º período.
+function _fatCgLinhasDescarregado(bl){
+  const itens=_fatCgItens(bl);
+  if(!itens.length) return [];
+  const nb=_fatNorm(bl);
+  const D=(typeof cgDescargas!=='undefined'?cgDescargas:[]);
+  const soma=(desc,campo)=>(D||[])
+    .filter(r=>_fatNorm(r.bl)===nb && _fatNorm(r.descricao)===desc)
+    .reduce((a,r)=>a+(parseFloat(r[campo])||0),0);
+  return itens.map(it=>{
+    const d=_fatNorm(it.descricao);
+    const qtd=soma(d,'quantidade');
+    const qtdTotal=parseFloat(it.qtd_total)||0, pesoTotal=parseFloat(it.peso)||0;
+    const peso=(qtdTotal>0 && pesoTotal>0) ? (pesoTotal/qtdTotal)*qtd : soma(d,'peso_kg');
+    return {descricao:it.descricao, unidade:it.unidade||'UN',
+            qtd:Math.max(0,qtd), peso_kg:Math.max(0,Math.round(peso))};
+  }).filter(l=>l.qtd>0 || l.peso_kg>0);
+}
+
 // Resumo de quantidades da Carga Geral do BL (para status e badges).
 function _fatCgResumo(bl){
   const itens=_fatCgItens(bl);
@@ -12038,12 +12098,26 @@ function _fatCgClientes(bl){
   return [...new Set(_fatCgItens(bl).map(it=>String(it.cliente||'').trim()).filter(Boolean))]
     .sort((a,b)=>a.localeCompare(b,'pt-BR'));
 }
+// O cliente do BL agora sai no NOME OFICIAL (apelidos resolvidos), e fica em cache:
+// varrer o coilsdb (23 mil linhas) por BL acontecia várias vezes por tela, e agora
+// também dentro do getTarifaBL. O cache cai sozinho quando os dados ou o cadastro mudam.
+let _fatCliCache=new Map(), _fatCliCacheVer='';
+function _fatCliCacheOk(){
+  const v=(coilsDB?.length||0)+'|'+(records?.length||0)+'|'
+    +((typeof cgItems!=='undefined'&&cgItems)?cgItems.length:0)+'|'+(cadClientes?.length||0);
+  if(v!==_fatCliCacheVer){ _fatCliCacheVer=v; _fatCliCache.clear(); }
+}
 function _fatBLCliente(bl){
+  _fatCliCacheOk();
   const k=_fatNorm(bl);
+  if(_fatCliCache.has(k)) return _fatCliCache.get(k);
   // ordenado: sem isso o cliente do card mudava conforme a ordem em que os itens chegavam
-  return _fatNorm(coilsDB.find(c=>_fatNorm(c.bl)===k&&c.cliente)?.cliente
+  const bruto=coilsDB.find(c=>_fatNorm(c.bl)===k&&c.cliente)?.cliente
     || records.find(r=>_fatNorm(r.bl)===k&&r.cliente)?.cliente
-    || _fatCgClientes(bl)[0] || '');
+    || _fatCgClientes(bl)[0] || '';
+  const val=_fatNorm(_fatClienteOficial(bruto));
+  _fatCliCache.set(k,val);
+  return val;
 }
 function _fatBLArmazem(bl){
   const k=_fatNorm(bl);
@@ -12100,15 +12174,20 @@ function calcPeriodosBL(bl, periodoDias){
 
     // SEMPRE recalcula o peso a partir do coilsDB atual
     // Assim qualquer alteração de peso no banco reflete imediatamente no faturamento
-    let pesoBobinas=0;
-    for(const b of baseBobinas){
-      if(b.desc>iniStr) continue;          // não descarregada ainda neste período
-      if(b.exp&&b.exp<iniStr) continue;    // já expedida antes da cobrança
-      pesoBobinas+=b.peso;
+    let pesoBruto;
+    if(num===1){
+      // 1º período: o LOTE INTEIRO, sem descontar o que já saiu (ver _fatCgPesoDescarregado)
+      pesoBruto = baseBobinas.reduce((a,b)=>a+b.peso,0) + _fatCgPesoDescarregado(bl);
+    }else{
+      let pesoBobinas=0;
+      for(const b of baseBobinas){
+        if(b.desc>iniStr) continue;          // não descarregada ainda neste período
+        if(b.exp&&b.exp<iniStr) continue;    // já expedida antes da cobrança
+        pesoBobinas+=b.peso;
+      }
+      // Carga Geral do mesmo BL entra pelo mesmo critério (estoque no 1º dia do período)
+      pesoBruto = pesoBobinas + _fatCgPesoNoDia(bl, iniStr);
     }
-
-    // Carga Geral do mesmo BL entra pelo mesmo critério (estoque no 1º dia do período)
-    const pesoBruto = pesoBobinas + _fatCgPesoNoDia(bl, iniStr);
 
     if(pesoBruto===0 && encerrado) continue;
     if(pesoBruto===0 && !encerrado) break;
@@ -12241,7 +12320,8 @@ function renderFaturamento(){
     const recBL=records.find(r=>normStr(r.bl)===blK);
     const cgIt=_fatCgItens(bl)[0];   // BL de Carga Geral: dados vem do banco de itens
     const cgClis=_fatCgClientes(bl);
-    const cliente=dbCoils[0]?.cliente||recBL?.cliente||cgClis[0]||'—';
+    // nome OFICIAL: os apelidos do cadastro viram um cliente só na cobrança
+    const cliente=_fatClienteOficial(dbCoils[0]?.cliente||recBL?.cliente||cgClis[0]||'')||'—';
     const navio  =dbCoils[0]?.navio  ||recBL?.navio  ||cgIt?.navio  ||'—';
     const viagem =dbCoils[0]?.viagem||'—';
     const produto=dbCoils[0]?.produto||cgIt?.produto||'—';
@@ -12264,12 +12344,17 @@ function renderFaturamento(){
     const periodos=fat?fat.periodos:[];
     const tarifaBL=getTarifaBL(bl,tarifa);
 
-    if(fs==='vencido'||fs==='cobrado'){
+    if(fs==='vencido'||fs==='cobrado'||fs==='receber'||fs==='pago'){
       if(!periodos.length) return;
-      const temVencido=periodos.some(p=>!getFatState(bl,p.num).enviado);
-      const temCobrado=periodos.some(p=>getFatState(bl,p.num).enviado);
+      const st=p=>getFatState(bl,p.num);
+      const temVencido=periodos.some(p=>!st(p).enviado);
+      const temCobrado=periodos.some(p=>st(p).enviado);
+      const temReceber=periodos.some(p=>st(p).enviado&&!st(p).pago);
+      const temPago   =periodos.some(p=>st(p).pago);
       if(fs==='vencido'&&!temVencido) return;
       if(fs==='cobrado'&&!temCobrado) return;
+      if(fs==='receber'&&!temReceber) return;
+      if(fs==='pago'   &&!temPago)    return;
     }
 
     let statusBadge;
@@ -12352,6 +12437,12 @@ function renderFaturamento(){
             </label>
             ${state.enviado&&state.nf&&state.nf!=='—'?`<div style="font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--info);background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.2);border-radius:3px;padding:1px 5px;white-space:nowrap;">NF: <strong>${_esc(state.nf)}</strong></div>`:''}
             ${state.enviado&&state.dataEnvio?`<div style="font-size:9px;color:var(--muted);">${_esc(state.dataEnvio)}${state.usuario?' · '+_esc(state.usuario):''}</div>`:''}
+            ${state.enviado?`<label style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;margin-top:2px;">
+              <input type="checkbox" ${state.pago?'checked':''} onchange="togglePago(this,'${bl}',${p.num})"
+                style="width:14px;height:14px;accent-color:#22c55e;cursor:pointer;">
+              <span style="font-size:10px;font-weight:700;color:${state.pago?'#22c55e':'var(--muted)'};">${state.pago?'💰 PAGO':'A receber'}</span>
+            </label>
+            ${state.pago&&state.dataPagto?`<div style="font-size:9px;color:var(--muted);">${_esc(state.dataPagto)}${state.usuarioPagto?' · '+_esc(state.usuarioPagto):''}</div>`:''}`:''}
           </div>`;
         const tarifaCell=`
           <div style="display:flex;align-items:center;gap:.3rem;margin-top:3px;">
@@ -12389,6 +12480,7 @@ function renderFaturamento(){
         ${cliInfo?.cnpj?`<div style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);">CNPJ: ${_esc(cliInfo.cnpj)}</div>`:''}
         ${cliInfo?.email?`<a href="mailto:${_esc(cliInfo.email)}" style="font-size:11px;color:var(--info);text-decoration:none;">✉ ${_esc(cliInfo.email)}</a>`:''}
         ${cliInfo?.contato?`<div style="font-size:11px;color:var(--muted);">👤 ${_esc(cliInfo.contato)}</div>`:''}
+        ${cliInfo?.endereco?`<div style="font-size:11px;color:var(--muted);">📍 ${_esc(cliInfo.endereco)}</div>`:''}
         <div style="display:flex;align-items:center;gap:.35rem;margin-left:auto;">
           <span style="font-size:11px;color:var(--muted);font-family:'JetBrains Mono',monospace;">R$/t:</span>
           <span id="fat-tarifa-display-${bl.replace(/[^a-z0-9]/gi,'_')}"
@@ -12574,6 +12666,43 @@ function fatVerSomenteBusca(){
 function fatGoPage(p){ fatPage=Math.max(1,p); renderFaturamento(); }
 function fatSetPageSize(n){ fatPageSize=n; fatPage=1; renderFaturamento(); }
 
+// ── Pagamento recebido ───────────────────────────────
+// Só aparece depois que o período foi enviado: é o controle de "o que já entrou".
+// O estado do período é reescrito inteiro pelo setFatState, então o que já existe
+// (NF, data de envio, usuário) é copiado junto — senão marcar pago apagaria a NF.
+async function togglePago(chk, bl, num){
+  const prev=getFatState(bl,num);
+  if(chk.checked){
+    const hoje=new Date().toLocaleDateString('pt-BR');
+    const data=prompt(`Pagamento recebido — BL ${bl} · ${num}º período`+(prev.nf&&prev.nf!=='—'?`\nNF: ${prev.nf}`:'')+`\n\nData do pagamento:`, hoje);
+    if(data===null){ chk.checked=false; return; }
+    chk.disabled=true;
+    try{
+      await setFatState(bl,num,{...prev, pago:true, dataPagto:(String(data).trim()||hoje), usuarioPagto:session?.nome||'Sistema'});
+      showToast(`✓ Pagamento registrado — BL ${bl} · ${num}º período`,'#22c55e','#000');
+      registrarAudit('faturamento', `Pagamento recebido — BL: ${bl} · ${num}º Período`, { bl, num, nf:prev.nf||'' });
+    }catch(e){
+      chk.checked=false;
+      showToast('⚠ Não foi possível registrar o pagamento: '+e.message,'#e05c1a','#fff');
+    }
+    chk.disabled=false;
+  } else {
+    if(!confirm(`Desmarcar o pagamento do ${num}º período do BL ${bl}?`)){ chk.checked=true; return; }
+    chk.disabled=true;
+    try{
+      const {pago:_p, dataPagto:_d, usuarioPagto:_u, ...resto}=prev;
+      await setFatState(bl,num,{...resto, pago:false});
+      showToast(`Pagamento desmarcado — BL ${bl} · ${num}º período`,'#f59e0b','#000');
+      registrarAudit('faturamento', `Pagamento desmarcado — BL: ${bl} · ${num}º Período`, { bl, num });
+    }catch(e){
+      chk.checked=true;
+      showToast('⚠ Não foi possível desmarcar: '+e.message,'#e05c1a','#fff');
+    }
+    chk.disabled=false;
+  }
+  renderFaturamento();
+}
+
 // ── Confirmar envio de faturamento ───────────────────
 async function toggleEnviado(checkbox, bl, num){
   if(checkbox.checked){
@@ -12649,7 +12778,7 @@ function emitirFatura(bl, periodoNum){
   // BL vindo da Carga Geral não tem bobinas: os dados vêm do banco de itens.
   const cgIt   =_fatCgItens(bl)[0];
   const recBL  =records.find(r=>_fatNorm(r.bl)===_fatNorm(bl));
-  const cliente=dbCoils[0]?.cliente||recBL?.cliente||_fatCgClientes(bl)[0]||'—';
+  const cliente=_fatClienteOficial(dbCoils[0]?.cliente||recBL?.cliente||_fatCgClientes(bl)[0]||'')||'—';
   const navio  =dbCoils[0]?.navio  ||recBL?.navio  ||cgIt?.navio  ||'—';
   const viagem =dbCoils[0]?.viagem ||'—';
   const produto=dbCoils[0]?.produto||cgIt?.produto||'—';
@@ -12668,14 +12797,19 @@ function emitirFatura(bl, periodoNum){
   const dtFimFmt=p.dataFim.split('-').reverse().join('/');
   const fatNum=`FAT-${bl.replace(/[^A-Z0-9]/gi,'').substring(0,8).toUpperCase()}-${String(periodoNum).padStart(2,'0')}`;
 
-  const bobinasNoPeriodo=dbCoils.filter(c=>{
-    const rec=achaMov(records,c);
-    if(!rec||rec.data>p.dataIni) return false;
-    const exp=expedicoes.find(e=>e.coil===c.coil);
-    return !(exp&&exp.data<p.dataIni);
-  });
-  // Linhas da Carga Geral em estoque no 1º dia do período (mesmo critério do peso)
-  const cgLinhas=_fatCgLinhasNoDia(bl, p.dataIni);
+  // 1º período: lista o lote inteiro (igual ao peso cobrado); do 2º em diante,
+  // só o que estava em estoque no primeiro dia do período.
+  const bobinasNoPeriodo=periodoNum===1
+    ? dbCoils.filter(c=>!!achaMov(records,c))
+    : dbCoils.filter(c=>{
+        const rec=achaMov(records,c);
+        if(!rec||rec.data>p.dataIni) return false;
+        const exp=expedicoes.find(e=>e.coil===c.coil);
+        return !(exp&&exp.data<p.dataIni);
+      });
+  const cgLinhas=periodoNum===1
+    ? _fatCgLinhasDescarregado(bl)
+    : _fatCgLinhasNoDia(bl, p.dataIni);
 
   const logoFat=getLogoFatura();
   const logoHtml=logoFat
@@ -12721,6 +12855,7 @@ function emitirFatura(bl, periodoNum){
     <div class="info-item"><label>Cliente</label><span>${cliente}</span></div>
     ${cliInfo?.cnpj?`<div class="info-item"><label>CNPJ</label><span style="font-family:monospace">${cliInfo.cnpj}</span></div>`:'<div></div>'}
     ${cliInfo?.email?`<div class="info-item"><label>E-mail</label><span style="font-size:12px;word-break:break-all;">${cliInfo.email}</span></div>`:'<div></div>'}
+    ${cliInfo?.endereco?`<div class="info-item" style="grid-column:1/-1;"><label>Endereço</label><span style="font-size:12px;">${cliInfo.endereco}</span></div>`:''}
     <div class="info-item"><label>BL</label><span style="font-family:monospace">${bl}</span></div>
     <div class="info-item"><label>Navio</label><span>${navio}</span></div>
     <div class="info-item"><label>Viagem</label><span>${viagem}</span></div>
@@ -13335,10 +13470,70 @@ let cadClientes = JSON.parse(localStorage.getItem('sp_clientes')||'[]');
 function saveCadClientes(){
   localStorage.setItem('sp_clientes', JSON.stringify(cadClientes));
   fatConfigSet('clientes', JSON.stringify(cadClientes));
+  _fatApelidosInvalida();
 }
 
-function getClienteInfo(nome){
-  return cadClientes.find(c=>c.nome===nome?.trim().toUpperCase())||null;
+// ══════════════════════════════════════════════════════════════════
+// CLIENTES DO FATURAMENTO — nome oficial, apelidos e tarifas
+// ══════════════════════════════════════════════════════════════════
+// Os registros têm 94 nomes distintos de cliente, muitos do MESMO cliente escrito de
+// jeitos diferentes: "KINGSPAN", "KINGSPAN -", "KINGSPAN ISOESTE", "KINGSPAN ISOESTE
+// TRADING IMPO E EXPO LTDA"… (5 nomes, 89 BLs). Decisão do usuário em 30/11/2026: NADA
+// é alterado nos registros de descarga/expedição/carga geral — o cadastro guarda o nome
+// OFICIAL e a lista de APELIDOS, e só o faturamento resolve o apelido na hora de
+// agrupar, filtrar e emitir. Reversvel: apagou o apelido, volta tudo como era.
+//
+// Cliente = { nome, cnpj, email, contato, tel, endereco, tarifa, tarifa_cg, apelidos[] }
+//   tarifa    → R$/t de armazenagem para BL de BOBINAS deste cliente
+//   tarifa_cg → R$/t para BL de CARGA GERAL (perfis, barras); vazio = usa a de cima
+
+function _fatNomeChave(s){
+  return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+}
+
+let _fatApelidoMapa=null;
+function _fatApelidosInvalida(){ _fatApelidoMapa=null; _fatCliCache.clear(); }
+function _fatApelidos(){
+  if(_fatApelidoMapa) return _fatApelidoMapa;
+  const m=new Map();
+  (cadClientes||[]).forEach(c=>{
+    const oficial=String(c.nome||'').trim().toUpperCase(); if(!oficial) return;
+    m.set(_fatNomeChave(oficial), oficial);
+    (c.apelidos||[]).forEach(a=>{ const k=_fatNomeChave(a); if(k) m.set(k, oficial); });
+  });
+  _fatApelidoMapa=m;
+  return m;
+}
+// Nome oficial de um cliente (ou o próprio nome, se ele não estiver no cadastro).
+function _fatClienteOficial(nome){
+  const bruto=String(nome||'').trim(); if(!bruto) return '';
+  return _fatApelidos().get(_fatNomeChave(bruto)) || bruto.toUpperCase();
+}
+// Ficha do cadastro a partir de QUALQUER nome (oficial ou apelido).
+function _fatClienteCad(nome){
+  const of=_fatClienteOficial(nome); if(!of) return null;
+  return (cadClientes||[]).find(c=>String(c.nome||'').trim().toUpperCase()===of)||null;
+}
+function getClienteInfo(nome){ return _fatClienteCad(nome); }
+
+// O BL é só de carga geral? (decide qual tarifa do cliente vale)
+function _fatBLSoCargaGeral(bl){
+  return _fatBobinasBL(bl).length===0 && _fatCgItens(bl).length>0;
+}
+
+// Todos os nomes que aparecem nos DADOS, com quantos registros e BLs cada um.
+function _fatNomesNosDados(){
+  const m=new Map();
+  const add=(nome,bl)=>{
+    const n=String(nome||'').trim(); if(!n) return;
+    const k=_fatNomeChave(n); let e=m.get(k);
+    if(!e){ e={nome:n, chave:k, registros:0, bls:new Set()}; m.set(k,e); }
+    e.registros++; if(bl) e.bls.add(String(bl).trim().toUpperCase());
+  };
+  (coilsDB||[]).forEach(c=>add(c.cliente,c.bl));
+  (typeof cgItems!=='undefined'&&Array.isArray(cgItems)?cgItems:[]).forEach(i=>add(i.cliente,i.bl));
+  return [...m.values()].sort((a,b)=>b.registros-a.registros);
 }
 
 function formatCNPJ(el){
@@ -13351,107 +13546,388 @@ function formatCNPJ(el){
   el.value=v;
 }
 
-function toggleSecaoCadClientes(){
-  const sec=document.getElementById('secao-cad-clientes');
-  const btn=document.getElementById('btn-toggle-cad-clientes');
-  if(sec.style.display==='none'){
-    sec.style.display='';
-    btn.textContent='▲ FECHAR';
-    renderCadClientesLista();
-  } else {
-    sec.style.display='none';
-    btn.textContent='+ CADASTRAR / EDITAR';
-  }
+// ══════════════════════════════════════════════════════════════════
+// TELA: CADASTROS DO FATURAMENTO (clientes · nomes repetidos · tarifas)
+// ══════════════════════════════════════════════════════════════════
+let _fatCadAba='clientes', _fatCadEdit=null, _fatCadGrupos=null, _fatCadNomes=[];
+
+function abrirFatCadastros(){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  const el=document.getElementById('screen-fat-cadastros');
+  if(!el){ showToast('Tela de cadastros não encontrada.','#e05c1a','#fff'); return; }
+  el.classList.add('active');
+  const b=document.getElementById('btn-back'); if(b) b.style.display='';
+  window.scrollTo(0,0);
+  fatCadTab(_fatCadAba);
 }
 
-function renderCadClientesLista(){
-  const cont=document.getElementById('cad-clientes-lista');
-  if(!cont) return;
-  if(!cadClientes.length){
-    cont.innerHTML=`<div style="color:var(--muted);font-size:13px;padding:.5rem 0;">Nenhum cliente cadastrado.</div>`;
-    return;
-  }
-  cont.innerHTML=`<table style="width:100%;border-collapse:collapse;font-size:13px;">
-    <thead><tr style="background:var(--bg);">
-      <th style="padding:.5rem .75rem;text-align:left;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;">CLIENTE</th>
-      <th style="padding:.5rem .75rem;text-align:left;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;">CNPJ</th>
-      <th style="padding:.5rem .75rem;text-align:left;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;">E-MAIL</th>
-      <th style="padding:.5rem .75rem;text-align:left;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;">RESPONSÁVEL</th>
-      <th style="padding:.5rem .75rem;text-align:left;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;">TELEFONE</th>
-      <th style="padding:.5rem .75rem;"></th>
-    </tr></thead>
-    <tbody>
-      ${cadClientes.map((c,i)=>`<tr style="${i%2===0?'background:var(--surface2)':''}">
-        <td style="padding:.5rem .75rem;font-weight:700;color:var(--accent);">${c.nome}</td>
-        <td style="padding:.5rem .75rem;font-family:'JetBrains Mono',monospace;">${c.cnpj||'—'}</td>
-        <td style="padding:.5rem .75rem;">${c.email?`<a href="mailto:${c.email}" style="color:var(--info);">${c.email}</a>`:'—'}</td>
-        <td style="padding:.5rem .75rem;">${c.contato||'—'}</td>
-        <td style="padding:.5rem .75rem;">${c.tel||'—'}</td>
-        <td style="padding:.5rem .75rem;white-space:nowrap;">
-          <button class="btn btn-info btn-sm" style="font-size:11px;" onclick="editarCadCliente(${i})">✏</button>
-          <button class="btn btn-danger btn-sm" style="font-size:11px;" onclick="excluirCadCliente(${i})">✕</button>
-        </td>
-      </tr>`).join('')}
-    </tbody>
-  </table>`;
-}
-
-let _editCadIdx = null;
-
-function salvarCadCliente(){
-  const nome   = document.getElementById('cad-cli-nome').value.trim().toUpperCase();
-  const cnpj   = document.getElementById('cad-cli-cnpj').value.trim();
-  const email  = document.getElementById('cad-cli-email').value.trim();
-  const contato= document.getElementById('cad-cli-contato').value.trim();
-  const tel    = document.getElementById('cad-cli-tel').value.trim();
-
-  if(!nome){ showToast('Informe o nome do cliente.','#e05c1a','#fff'); return; }
-
-  const obj = { nome, cnpj, email, contato, tel };
-
-  if(_editCadIdx !== null){
-    cadClientes[_editCadIdx] = obj;
-    _editCadIdx = null;
-  } else {
-    // Update existing or add new
-    const idx = cadClientes.findIndex(c=>c.nome===nome);
-    if(idx>=0) cadClientes[idx]=obj;
-    else cadClientes.push(obj);
-  }
-
-  cadClientes.sort((a,b)=>a.nome.localeCompare(b.nome));
-  saveCadClientes();
-  limparCadCliente();
-  renderCadClientesLista();
-  showToast(`✓ Cliente ${nome} salvo!`,'#22c55e','#000');
-}
-
-function limparCadCliente(){
-  ['cad-cli-nome','cad-cli-cnpj','cad-cli-email','cad-cli-contato','cad-cli-tel'].forEach(id=>{
-    const el=document.getElementById(id); if(el) el.value='';
+function fatCadTab(aba){
+  _fatCadAba=aba;
+  ['clientes','apelidos','tarifas'].forEach(a=>{
+    const b=document.getElementById('fatcad-tab-'+a);
+    if(b) b.className='btn btn-sm '+(a===aba?'btn-primary':'btn-secondary');
   });
-  _editCadIdx=null;
+  const c=document.getElementById('fatcad-conteudo'); if(!c) return;
+  c.innerHTML = aba==='clientes' ? _fatCadHtmlClientes()
+              : aba==='apelidos' ? _fatCadHtmlApelidos()
+              : _fatCadHtmlTarifas();
+  if(aba==='clientes' && _fatCadEdit) _fatCadPreencherForm(_fatCadEdit);
 }
 
-function editarCadCliente(i){
-  const c=cadClientes[i]; if(!c) return;
-  document.getElementById('cad-cli-nome').value   = c.nome||'';
-  document.getElementById('cad-cli-cnpj').value   = c.cnpj||'';
-  document.getElementById('cad-cli-email').value  = c.email||'';
-  document.getElementById('cad-cli-contato').value= c.contato||'';
-  document.getElementById('cad-cli-tel').value    = c.tel||'';
-  _editCadIdx=i;
-  document.getElementById('cad-cli-nome').scrollIntoView({behavior:'smooth'});
-  showToast(`Editando: ${c.nome}`,'#3b82f6','#fff');
+// Quantos registros e BLs cada cliente OFICIAL tem (somando os apelidos dele).
+function _fatCadResumo(){
+  const m=new Map();
+  _fatNomesNosDados().forEach(d=>{
+    const of=_fatClienteOficial(d.nome);
+    let e=m.get(of); if(!e){ e={registros:0, bls:new Set()}; m.set(of,e); }
+    e.registros+=d.registros; d.bls.forEach(b=>e.bls.add(b));
+  });
+  return m;
 }
 
-function excluirCadCliente(i){
-  const c=cadClientes[i]; if(!c) return;
-  if(!confirm(`Excluir o cadastro de "${c.nome}"?`)) return;
+const _fcS='background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.6rem .9rem;border-radius:8px;font-size:14px;outline:none;width:100%;';
+const _fcTh='padding:.5rem .75rem;text-align:left;font-size:10px;font-family:\'JetBrains Mono\',monospace;color:var(--muted);letter-spacing:1px;white-space:nowrap;';
+const _fcTd='padding:.5rem .75rem;font-size:13px;';
+const _fmtR$=v=>{const n=parseFloat(String(v??'').toString().replace(',','.'));
+  return isNaN(n)?'—':'R$ '+n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});};
+
+// ── ABA 1: CLIENTES ─────────────────────────────────────────────
+function _fatCadHtmlClientes(){
+  const resumo=_fatCadResumo();
+  const lista=[...(cadClientes||[])].sort((a,b)=>_ordemNatural(a.nome,b.nome));
+  const linhas=lista.map((c,i)=>{
+    const r=resumo.get(String(c.nome||'').toUpperCase())||{registros:0,bls:new Set()};
+    const ap=(c.apelidos||[]).length;
+    return `<tr style="${i%2===0?'background:var(--surface2)':''}">
+      <td style="${_fcTd}font-weight:700;color:var(--accent);">${_esc(c.nome)}</td>
+      <td style="${_fcTd}font-family:'JetBrains Mono',monospace;">${_esc(c.cnpj)||'—'}</td>
+      <td style="${_fcTd}">${c.email?`<a href="mailto:${_esc(c.email)}" style="color:var(--info);">${_esc(c.email)}</a>`:'—'}</td>
+      <td style="${_fcTd}">${_esc(c.contato)||'—'}${c.tel?`<br><span style="font-size:11px;color:var(--muted);">${_esc(c.tel)}</span>`:''}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${_fmtR$(c.tarifa)}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${c.tarifa_cg!==''&&c.tarifa_cg!=null?_fmtR$(c.tarifa_cg):'<span style="color:var(--muted);">= bobina</span>'}</td>
+      <td style="${_fcTd}text-align:center;">${ap?`<span style="color:var(--info);cursor:pointer;" onclick="fatCadTab('apelidos')" title="${_esc((c.apelidos||[]).join(' | '))}">${ap} nome(s)</span>`:'—'}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${r.bls.size}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${r.registros.toLocaleString('pt-BR')}</td>
+      <td style="${_fcTd}white-space:nowrap;">
+        <button class="btn btn-info btn-sm" style="font-size:11px;" onclick="fatCadEditar(${i})">✏</button>
+        <button class="btn btn-danger btn-sm" style="font-size:11px;" onclick="fatCadExcluir(${i})">✕</button>
+      </td></tr>`;
+  }).join('');
+  const semCad=_fatNomesNosDados().filter(d=>!_fatClienteCad(d.nome)).length;
+  return `
+  <div class="rpt-section">
+    <div class="rpt-section-title">✏ ${_fatCadEdit!==null?'EDITAR CLIENTE':'NOVO CLIENTE'}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:1rem;">
+      <div class="form-group"><label>Nome oficial *</label>
+        <input type="text" id="fc-nome" placeholder="ex: KINGSPAN ISOESTE" style="${_fcS}text-transform:uppercase;" oninput="this.value=this.value.toUpperCase()"></div>
+      <div class="form-group"><label>CNPJ</label>
+        <input type="text" id="fc-cnpj" placeholder="00.000.000/0000-00" maxlength="18" style="${_fcS}font-family:'JetBrains Mono',monospace;" oninput="formatCNPJ(this)"></div>
+      <div class="form-group"><label>E-mail de faturamento</label>
+        <input type="email" id="fc-email" placeholder="faturamento@empresa.com.br" style="${_fcS}"></div>
+      <div class="form-group"><label>Responsável</label>
+        <input type="text" id="fc-contato" placeholder="Nome do responsável" style="${_fcS}"></div>
+      <div class="form-group"><label>Telefone</label>
+        <input type="text" id="fc-tel" placeholder="(00) 00000-0000" style="${_fcS}"></div>
+      <div class="form-group" style="grid-column:1/-1;"><label>Endereço (sai na fatura)</label>
+        <input type="text" id="fc-end" placeholder="Rua, número, bairro, cidade/UF, CEP" style="${_fcS}"></div>
+      <div class="form-group"><label>Tarifa de armazenagem — BOBINA (R$/t)</label>
+        <input type="text" id="fc-tar" placeholder="ex: 32,00" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <div class="form-group"><label>Tarifa — CARGA GERAL (R$/t)</label>
+        <input type="text" id="fc-tarcg" placeholder="vazio = mesma da bobina" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <div class="form-group" style="display:flex;align-items:flex-end;gap:.5rem;">
+        <button class="btn btn-primary" style="flex:1;" onclick="fatCadSalvarCliente()">✓ SALVAR</button>
+        <button class="btn btn-secondary" onclick="fatCadLimparForm()">LIMPAR</button>
+      </div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-top:.6rem;line-height:1.6;">
+      A tarifa do cliente vale para todos os BLs dele — a do BL e a do período, quando existirem, mandam mais.
+      ${semCad?`<br><span style="color:var(--accent);">⚠ ${semCad} nome(s) que aparecem nos registros ainda não têm cliente cadastrado.</span>
+        <button class="btn btn-secondary btn-sm" style="font-size:11px;margin-left:.4rem;" onclick="fatCadTab('apelidos')">VER NOMES REPETIDOS</button>`:''}
+    </div>
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">🏢 CLIENTES CADASTRADOS (${lista.length})</div>
+    ${lista.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:1050px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_fcTh}">CLIENTE</th><th style="${_fcTh}">CNPJ</th><th style="${_fcTh}">E-MAIL</th>
+        <th style="${_fcTh}">RESPONSÁVEL</th><th style="${_fcTh}text-align:right;">TARIFA BOBINA</th>
+        <th style="${_fcTh}text-align:right;">TARIFA C. GERAL</th><th style="${_fcTh}text-align:center;">APELIDOS</th>
+        <th style="${_fcTh}text-align:right;">BLs</th><th style="${_fcTh}text-align:right;">REGISTROS</th><th style="${_fcTh}"></th>
+      </tr></thead><tbody>${linhas}</tbody></table></div>`
+      :`<div style="color:var(--muted);font-size:13px;">Nenhum cliente cadastrado ainda.</div>`}
+  </div>`;
+}
+
+function _fatCadPreencherForm(i){
+  const c=(cadClientes||[])[i]; if(!c) return;
+  const v=(id,val)=>{ const el=document.getElementById(id); if(el) el.value=val||''; };
+  v('fc-nome',c.nome); v('fc-cnpj',c.cnpj); v('fc-email',c.email); v('fc-contato',c.contato);
+  v('fc-tel',c.tel); v('fc-end',c.endereco); v('fc-tar',c.tarifa); v('fc-tarcg',c.tarifa_cg);
+}
+function fatCadEditar(i){ _fatCadEdit=i; fatCadTab('clientes'); window.scrollTo(0,0); }
+function fatCadLimparForm(){ _fatCadEdit=null; fatCadTab('clientes'); }
+
+function fatCadSalvarCliente(){
+  const g=id=>(document.getElementById(id)?.value||'').trim();
+  const nome=g('fc-nome').toUpperCase();
+  if(!nome){ showToast('⚠ Informe o nome oficial do cliente.','#e05c1a','#fff'); return; }
+  const num=s=>{ const t=String(s||'').replace(',','.'); if(t==='') return ''; const n=parseFloat(t); return isNaN(n)?'':n; };
+  const anterior = _fatCadEdit!==null ? cadClientes[_fatCadEdit] : cadClientes.find(c=>String(c.nome||'').toUpperCase()===nome);
+  const obj={ nome, cnpj:g('fc-cnpj'), email:g('fc-email'), contato:g('fc-contato'), tel:g('fc-tel'),
+    endereco:g('fc-end'), tarifa:num(g('fc-tar')), tarifa_cg:num(g('fc-tarcg')),
+    apelidos:(anterior&&anterior.apelidos)||[] };
+  if(anterior){ cadClientes[cadClientes.indexOf(anterior)]=obj; }
+  else cadClientes.push(obj);
+  cadClientes.sort((a,b)=>_ordemNatural(a.nome,b.nome));
+  saveCadClientes();
+  _fatCadEdit=null;
+  fatCadTab('clientes');
+  showToast('✓ Cliente '+nome+' salvo.','#22c55e','#000');
+}
+
+function fatCadExcluir(i){
+  const c=(cadClientes||[])[i]; if(!c) return;
+  if(!confirm('Excluir o cadastro de "'+c.nome+'"?\n\nOs registros não mudam; o cliente volta a ser cobrado pela tarifa padrão e os apelidos deixam de ser agrupados.')) return;
   cadClientes.splice(i,1);
   saveCadClientes();
-  renderCadClientesLista();
+  _fatCadEdit=null;
+  fatCadTab('clientes');
   showToast('Cliente removido.','#f59e0b','#000');
+}
+
+// ── ABA 2: NOMES REPETIDOS (apelidos) ───────────────────────────
+function _fatCadHtmlApelidos(){
+  _fatCadNomes=_fatNomesNosDados();
+  const opts=(sel)=>'<option value="">— vincular a —</option>'
+    +[...(cadClientes||[])].sort((a,b)=>_ordemNatural(a.nome,b.nome))
+      .map(c=>`<option value="${_esc(c.nome)}"${c.nome===sel?' selected':''}>${_esc(c.nome)}</option>`).join('');
+  const linhas=_fatCadNomes.map((d,i)=>{
+    const cad=_fatClienteCad(d.nome);
+    const of=cad?cad.nome:'';
+    const ehOficial=cad && _fatNomeChave(cad.nome)===d.chave;
+    const sit = ehOficial ? `<span style="color:var(--success);">✓ nome oficial</span>`
+      : cad ? `<span style="color:var(--info);">🔗 apelido de <b>${_esc(cad.nome)}</b></span>`
+            : `<span style="color:var(--accent);">— sem cliente</span>`;
+    return `<tr style="${i%2===0?'background:var(--surface2)':''}">
+      <td style="${_fcTd}font-weight:600;">${_esc(d.nome)}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${d.registros.toLocaleString('pt-BR')}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${d.bls.size}</td>
+      <td style="${_fcTd}">${sit}</td>
+      <td style="${_fcTd}white-space:nowrap;">
+        ${ehOficial?'<span style="font-size:11px;color:var(--muted);">—</span>':`
+        <select style="${_fcS}width:auto;min-width:190px;display:inline-block;padding:.35rem .5rem;font-size:12px;" onchange="fatCadVincular(${i},this.value)">${opts(of)}</select>
+        ${cad?`<button class="btn btn-secondary btn-sm" style="font-size:11px;margin-left:.3rem;" onclick="fatCadDesvincular(${i})">desvincular</button>`
+             :`<button class="btn btn-secondary btn-sm" style="font-size:11px;margin-left:.3rem;" onclick="fatCadCriarDoNome(${i})">+ criar cliente</button>`}`}
+      </td></tr>`;
+  }).join('');
+
+  const gruposHtml=!_fatCadGrupos?'':(!_fatCadGrupos.length
+    ? `<div style="color:var(--muted);font-size:13px;">Nenhum grupo novo para sugerir — os nomes parecidos já estão vinculados.</div>`
+    : _fatCadGrupos.map((g,i)=>`<div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:.8rem 1rem;margin-bottom:.6rem;">
+        <div style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;">
+          <span style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;">NOME OFICIAL</span>
+          <select id="fcg-${i}" style="${_fcS}width:auto;min-width:280px;padding:.4rem .6rem;font-size:13px;">
+            ${g.nomes.map((n,j)=>`<option value="${j}"${j===g.principal?' selected':''}>${_esc(n.nome)}</option>`).join('')}
+          </select>
+          <button class="btn btn-primary btn-sm" style="margin-left:auto;" onclick="fatCadUnificarGrupo(${i})">✓ UNIFICAR ${g.nomes.length} NOMES</button>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:.5rem;line-height:1.7;">
+          ${g.nomes.map(n=>`<span style="display:inline-block;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:.1rem .5rem;margin:.1rem .2rem;">${_esc(n.nome)} <b style="color:var(--text);">${n.registros}</b> reg · ${n.bls.size} BL</span>`).join('')}
+        </div></div>`).join(''));
+
+  return `
+  <div class="rpt-section">
+    <div class="rpt-section-title">🔗 NOMES REPETIDOS DO MESMO CLIENTE</div>
+    <div style="font-size:13px;color:var(--muted);line-height:1.7;margin-bottom:1rem;">
+      O mesmo cliente aparece nos registros com vários nomes. Aqui você diz qual é o nome oficial e quais são apelidos dele:
+      o faturamento passa a somar, filtrar e cobrar tudo junto. <b>Os registros de descarga, expedição e carga geral não são alterados</b> —
+      desfazer é só desvincular.
+    </div>
+    <button class="btn btn-primary btn-sm" onclick="fatCadSugerir()">🔎 SUGERIR AGRUPAMENTOS</button>
+    ${_fatCadGrupos?`<div style="margin-top:1rem;">${gruposHtml}</div>`:''}
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">📋 TODOS OS NOMES NOS REGISTROS (${_fatCadNomes.length})</div>
+    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:900px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_fcTh}">NOME NO REGISTRO</th><th style="${_fcTh}text-align:right;">REGISTROS</th>
+        <th style="${_fcTh}text-align:right;">BLs</th><th style="${_fcTh}">SITUAÇÃO</th><th style="${_fcTh}">AÇÃO</th>
+      </tr></thead><tbody>${linhas}</tbody></table></div>
+  </div>`;
+}
+
+// Agrupa por raiz do nome (primeira palavra significativa) e sugere o nome mais
+// completo como oficial — é só sugestão: quem decide é o usuário, no select.
+function fatCadSugerir(){
+  const ignorar=new Set(['A','AS','O','OS','DE','DA','DO','E']);
+  const porRaiz=new Map();
+  _fatNomesNosDados().forEach(d=>{
+    const pal=_fatNomeChave(d.nome).split(' ').filter(p=>p&&!ignorar.has(p));
+    const raiz=pal[0]||''; if(!raiz) return;
+    if(!porRaiz.has(raiz)) porRaiz.set(raiz,[]);
+    porRaiz.get(raiz).push(d);
+  });
+  const grupos=[];
+  porRaiz.forEach(nomes=>{
+    if(nomes.length<2) return;
+    // já resolvido? (todos apontam para o mesmo cliente cadastrado)
+    const oficiais=new Set(nomes.map(n=>_fatClienteOficial(n.nome)));
+    if(oficiais.size===1 && _fatClienteCad(nomes[0].nome)) return;
+    let principal=0;
+    nomes.forEach((n,j)=>{ if(n.nome.length>nomes[principal].nome.length) principal=j; });
+    grupos.push({nomes, principal});
+  });
+  grupos.sort((a,b)=>b.nomes.reduce((s,n)=>s+n.registros,0)-a.nomes.reduce((s,n)=>s+n.registros,0));
+  _fatCadGrupos=grupos;
+  fatCadTab('apelidos');
+  showToast(grupos.length?'✓ '+grupos.length+' grupo(s) sugerido(s).':'Nenhum grupo novo para sugerir.',
+            grupos.length?'#22c55e':'#f59e0b', grupos.length?'#000':'#000');
+}
+
+function _fatCadGarantirCliente(nome){
+  const n=String(nome||'').trim().toUpperCase();
+  let c=(cadClientes||[]).find(x=>String(x.nome||'').toUpperCase()===n);
+  if(!c){ c={nome:n, cnpj:'', email:'', contato:'', tel:'', endereco:'', tarifa:'', tarifa_cg:'', apelidos:[]};
+    cadClientes.push(c); cadClientes.sort((a,b)=>_ordemNatural(a.nome,b.nome)); }
+  if(!c.apelidos) c.apelidos=[];
+  return c;
+}
+
+function fatCadUnificarGrupo(i){
+  const g=(_fatCadGrupos||[])[i]; if(!g) return;
+  const sel=document.getElementById('fcg-'+i);
+  const idx=sel?parseInt(sel.value,10):g.principal;
+  const oficial=g.nomes[isNaN(idx)?g.principal:idx].nome;
+  const c=_fatCadGarantirCliente(oficial);
+  let n=0;
+  g.nomes.forEach(x=>{
+    if(_fatNomeChave(x.nome)===_fatNomeChave(oficial)) return;
+    if(!c.apelidos.some(a=>_fatNomeChave(a)===_fatNomeChave(x.nome))){ c.apelidos.push(x.nome); n++; }
+  });
+  saveCadClientes();
+  _fatCadGrupos.splice(i,1);
+  fatCadTab('apelidos');
+  showToast('✓ '+oficial+': '+n+' apelido(s) vinculado(s).','#22c55e','#000');
+}
+
+function fatCadVincular(i, oficial){
+  const d=_fatCadNomes[i]; if(!d) return;
+  // tira de onde estava
+  (cadClientes||[]).forEach(c=>{ if(c.apelidos) c.apelidos=c.apelidos.filter(a=>_fatNomeChave(a)!==d.chave); });
+  if(oficial){
+    const c=_fatCadGarantirCliente(oficial);
+    if(_fatNomeChave(c.nome)!==d.chave) c.apelidos.push(d.nome);
+  }
+  saveCadClientes();
+  fatCadTab('apelidos');
+  showToast(oficial?('✓ "'+d.nome+'" agora conta como '+oficial+'.'):'Apelido desvinculado.',
+            oficial?'#22c55e':'#f59e0b','#000');
+}
+
+function fatCadDesvincular(i){ fatCadVincular(i,''); }
+
+function fatCadCriarDoNome(i){
+  const d=_fatCadNomes[i]; if(!d) return;
+  _fatCadGarantirCliente(d.nome);
+  saveCadClientes();
+  fatCadTab('apelidos');
+  showToast('✓ Cliente "'+d.nome+'" criado. Complete CNPJ e tarifa na aba CLIENTES.','#22c55e','#000');
+}
+
+// ── ABA 3: TARIFAS ──────────────────────────────────────────────
+function _fatCadHtmlTarifas(){
+  const padrao=parseFloat(_fatGet('sp_fat_tarifa')||localStorage.getItem('sp_fat_tarifa')||0)||0;
+  const dias=parseInt(_fatGet('sp_fat_periodo')||localStorage.getItem('sp_fat_periodo')||15);
+  const resumo=_fatCadResumo();
+  const comTarifa=[...(cadClientes||[])].filter(c=>String(c.tarifa??'')!==''||String(c.tarifa_cg??'')!=='')
+    .sort((a,b)=>_ordemNatural(a.nome,b.nome));
+  // BLs com tarifa própria e períodos com tarifa própria saem do cache do fat_config
+  const porBL=new Map();
+  Object.keys(_fatCache||{}).forEach(k=>{
+    let m=k.match(/^sp_fat_tarifa_bl_(.+)$/);
+    if(m){ const e=porBL.get(m[1])||{bl:m[1],tarifa:null,periodos:0}; e.tarifa=parseFloat(_fatCache[k]); porBL.set(m[1],e); return; }
+    m=k.match(/^sp_fat_tarifa_per_(.+)_(\d+)$/);
+    if(m){ const e=porBL.get(m[1])||{bl:m[1],tarifa:null,periodos:0}; e.periodos++; porBL.set(m[1],e); }
+  });
+  const bls=[...porBL.values()].sort((a,b)=>_ordemNatural(a.bl,b.bl));
+  return `
+  <div class="rpt-section">
+    <div class="rpt-section-title">💲 COMO A TARIFA É ESCOLHIDA</div>
+    <div style="font-size:13px;color:var(--muted);line-height:1.9;">
+      Para cada período cobrado, o sistema usa a primeira que existir:
+      <b style="color:var(--text);">1.</b> tarifa daquele período do BL ·
+      <b style="color:var(--text);">2.</b> tarifa do BL ·
+      <b style="color:var(--text);">3.</b> tarifa do cliente (bobina ou carga geral) ·
+      <b style="color:var(--text);">4.</b> tarifa padrão.
+    </div>
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">⚙ TARIFA PADRÃO</div>
+    <div style="display:flex;gap:1rem;align-items:flex-end;flex-wrap:wrap;">
+      <div class="form-group" style="max-width:220px;"><label>Armazenagem (R$/t)</label>
+        <input type="text" id="fc-tar-padrao" value="${padrao?String(padrao).replace('.',','):''}" placeholder="ex: 28,00" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <div class="form-group" style="max-width:220px;"><label>Dias por período</label>
+        <input type="number" id="fc-dias-padrao" value="${dias}" min="1" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <button class="btn btn-primary" onclick="fatCadSalvarPadrao()">✓ SALVAR PADRÃO</button>
+    </div>
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">🏢 TARIFA POR CLIENTE (${comTarifa.length})</div>
+    ${comTarifa.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:700px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_fcTh}">CLIENTE</th><th style="${_fcTh}text-align:right;">BOBINA (R$/t)</th>
+        <th style="${_fcTh}text-align:right;">CARGA GERAL (R$/t)</th><th style="${_fcTh}text-align:right;">BLs</th><th style="${_fcTh}"></th>
+      </tr></thead><tbody>${comTarifa.map((c,i)=>{
+        const r=resumo.get(String(c.nome||'').toUpperCase())||{bls:new Set()};
+        const idx=cadClientes.indexOf(c);
+        return `<tr style="${i%2===0?'background:var(--surface2)':''}">
+          <td style="${_fcTd}font-weight:700;color:var(--accent);">${_esc(c.nome)}</td>
+          <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${_fmtR$(c.tarifa)}</td>
+          <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${String(c.tarifa_cg??'')!==''?_fmtR$(c.tarifa_cg):'<span style="color:var(--muted);">= bobina</span>'}</td>
+          <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${r.bls.size}</td>
+          <td style="${_fcTd}"><button class="btn btn-info btn-sm" style="font-size:11px;" onclick="fatCadEditar(${idx})">✏ editar</button></td>
+        </tr>`;}).join('')}</tbody></table></div>`
+      :`<div style="color:var(--muted);font-size:13px;">Nenhum cliente com tarifa própria — todos usam a tarifa padrão. Defina na aba CLIENTES.</div>`}
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">📄 TARIFA POR BL (${bls.length})</div>
+    ${bls.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:700px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_fcTh}">BL</th><th style="${_fcTh}">CLIENTE</th><th style="${_fcTh}text-align:right;">TARIFA DO BL</th>
+        <th style="${_fcTh}text-align:right;">PERÍODOS COM TARIFA PRÓPRIA</th><th style="${_fcTh}"></th>
+      </tr></thead><tbody>${bls.map((b,i)=>`<tr style="${i%2===0?'background:var(--surface2)':''}">
+        <td style="${_fcTd}font-weight:700;font-family:'JetBrains Mono',monospace;">${_esc(b.bl)}</td>
+        <td style="${_fcTd}">${_esc(_fatBLCliente(b.bl))||'—'}</td>
+        <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${b.tarifa!=null&&!isNaN(b.tarifa)?_fmtR$(b.tarifa):'<span style="color:var(--muted);">—</span>'}</td>
+        <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${b.periodos||'—'}</td>
+        <td style="${_fcTd}white-space:nowrap;">
+          <button class="btn btn-info btn-sm" style="font-size:11px;" onclick="editTarifaBL('${_esc(b.bl)}');fatCadTab('tarifas')">✏</button>
+          ${b.tarifa!=null&&!isNaN(b.tarifa)?`<button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="fatCadLimparTarifaBL('${_esc(b.bl)}')">usar a do cliente</button>`:''}
+        </td></tr>`).join('')}</tbody></table></div>`
+      :`<div style="color:var(--muted);font-size:13px;">Nenhum BL com tarifa própria.</div>`}
+  </div>`;
+}
+
+function fatCadSalvarPadrao(){
+  const t=(document.getElementById('fc-tar-padrao')?.value||'').replace(',','.');
+  const d=document.getElementById('fc-dias-padrao')?.value||'';
+  if(t!==''){ const n=parseFloat(t); if(isNaN(n)||n<0){ showToast('⚠ Tarifa inválida.','#e05c1a','#fff'); return; }
+    localStorage.setItem('sp_fat_tarifa', String(n)); fatConfigSet('tarifa', String(n)); }
+  if(d!==''){ const n=parseInt(d,10); if(isNaN(n)||n<1){ showToast('⚠ Número de dias inválido.','#e05c1a','#fff'); return; }
+    localStorage.setItem('sp_fat_periodo', String(n)); fatConfigSet('periodo', String(n)); }
+  const te=document.getElementById('fat-tarifa'); if(te) te.value=localStorage.getItem('sp_fat_tarifa')||'';
+  const pe=document.getElementById('fat-periodo-dias'); if(pe) pe.value=localStorage.getItem('sp_fat_periodo')||'15';
+  fatCadTab('tarifas');
+  showToast('✓ Tarifa padrão salva.','#22c55e','#000');
+}
+
+function fatCadLimparTarifaBL(bl){
+  if(!confirm('Tirar a tarifa própria do BL '+bl+'?\n\nEle passa a usar a tarifa do cliente (ou a padrão).')) return;
+  _fatRemove(getTarifaKey(bl));
+  if(SUPA_URL&&SUPA_KEY)
+    supa('fat_config?chave=eq.'+encodeURIComponent('tarifa_'+bl),{method:'DELETE',headers:{'Prefer':'return=minimal'}}).catch(()=>{});
+  fatCadTab('tarifas');
+  showToast('✓ BL '+bl+' voltou para a tarifa do cliente.','#22c55e','#000');
 }
 
 // ══════════════════════════════════════════
@@ -13482,13 +13958,13 @@ function renderDashFat(){
   // PORTO, a primeira bobina encontrada — um BL misto entrava ou saía inteiro.
   const bls=_fatBLsFaturaveis();
 
-  let totalVencidos=0, totalCobrados=0;
-  let valorVencidos=0, valorCobrados=0;
+  let totalVencidos=0, totalCobrados=0, totalPagos=0;
+  let valorVencidos=0, valorCobrados=0, valorPagos=0;
   const vencidosRows=[], clienteMap={}, navioMap={};
 
   bls.forEach(bl=>{
     const dbCoils=_fatBobinasBL(bl);
-    const cliente=dbCoils[0]?.cliente||_fatBLCliente(bl)||'—';
+    const cliente=_fatClienteOficial(dbCoils[0]?.cliente||'')||_fatBLCliente(bl)||'—';
     const navio=dbCoils[0]?.navio||_fatBLNavio(bl)||'—';
     const fat=calcPeriodosBL(bl,periodoDias);
     if(!fat||!fat.periodos.length) return;
@@ -13506,13 +13982,15 @@ function renderDashFat(){
       const dtIni=p.dataIni.split('-').reverse().join('/');
       const dtFim=p.dataFim.split('-').reverse().join('/');
 
-      if(!clienteMap[cliente]) clienteMap[cliente]={vencido:0,cobrado:0,valVencido:0,valCobrado:0};
+      if(!clienteMap[cliente]) clienteMap[cliente]={vencido:0,cobrado:0,pago:0,valVencido:0,valCobrado:0,valPago:0};
       const cm=clienteMap[cliente];
-      if(!navioMap[navio]) navioMap[navio]={vencido:0,cobrado:0,valVencido:0,valCobrado:0};
+      if(!navioMap[navio]) navioMap[navio]={vencido:0,cobrado:0,pago:0,valVencido:0,valCobrado:0,valPago:0};
       const nm=navioMap[navio];
 
       if(state.enviado){
         totalCobrados++; valorCobrados+=total; cm.cobrado++; cm.valCobrado+=total; nm.cobrado++; nm.valCobrado+=total;
+        // cobrado que já entrou: o resto é o que ainda falta receber
+        if(state.pago){ totalPagos++; valorPagos+=total; cm.pago++; cm.valPago+=total; nm.pago++; nm.valPago+=total; }
       } else {
         // 1º dia do período = data de cobrança → qualquer período não enviado é vencido
         totalVencidos++; valorVencidos+=total; cm.vencido++; cm.valVencido+=total; nm.vencido++; nm.valVencido+=total;
@@ -13538,8 +14016,18 @@ function renderDashFat(){
       <div class="rpt-sum-value" style="color:var(--success);">${totalCobrados}</div>
       <div class="rpt-sum-unit">${fmt(valorCobrados)}</div>
     </div>
+    <div class="rpt-summary-card" style="border-left:3px solid #22c55e;">
+      <div class="rpt-sum-label">💰 RECEBIDO</div>
+      <div class="rpt-sum-value" style="color:#22c55e;">${totalPagos}</div>
+      <div class="rpt-sum-unit">${fmt(valorPagos)}</div>
+    </div>
+    <div class="rpt-summary-card" style="border-left:3px solid var(--info);">
+      <div class="rpt-sum-label">⏳ A RECEBER (enviado, não pago)</div>
+      <div class="rpt-sum-value" style="color:var(--info);">${totalCobrados-totalPagos}</div>
+      <div class="rpt-sum-unit">${fmt(valorCobrados-valorPagos)}</div>
+    </div>
     <div class="rpt-summary-card" style="border-left:3px solid var(--accent);">
-      <div class="rpt-sum-label">💰 TOTAL GERAL</div>
+      <div class="rpt-sum-label">📈 TOTAL GERAL</div>
       <div class="rpt-sum-value" style="color:var(--accent);">${totalVencidos+totalCobrados}</div>
       <div class="rpt-sum-unit">${fmt(valorVencidos+valorCobrados)}</div>
     </div>`;
@@ -13588,12 +14076,16 @@ function renderDashFat(){
       <th style="padding:.5rem .75rem;text-align:left;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);">CLIENTE</th>
       <th style="padding:.5rem .75rem;text-align:center;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--danger);">⚠ VENCIDOS</th>
       <th style="padding:.5rem .75rem;text-align:center;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--success);">✓ COBRADOS</th>
+      <th style="padding:.5rem .75rem;text-align:center;font-size:10px;font-family:'JetBrains Mono',monospace;color:#22c55e;">💰 RECEBIDO</th>
+      <th style="padding:.5rem .75rem;text-align:right;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--info);">⏳ A RECEBER</th>
       <th style="padding:.5rem .75rem;text-align:right;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);">TOTAL EM ABERTO</th>
     </tr></thead>
     <tbody>${cliEntries.map(([cli,d],i)=>`<tr style="${i%2===0?'background:var(--surface2)':''}">
       <td style="padding:.5rem .75rem;font-weight:700;">${cli}</td>
       <td style="padding:.5rem .75rem;text-align:center;">${d.vencido>0?`<span style="color:var(--danger);font-weight:700;">${d.vencido} · ${fmt(d.valVencido)}</span>`:'—'}</td>
       <td style="padding:.5rem .75rem;text-align:center;">${d.cobrado>0?`<span style="color:var(--success);">${d.cobrado} · ${fmt(d.valCobrado)}</span>`:'—'}</td>
+      <td style="padding:.5rem .75rem;text-align:center;">${d.pago>0?`<span style="color:#22c55e;">${d.pago} · ${fmt(d.valPago)}</span>`:'—'}</td>
+      <td style="padding:.5rem .75rem;text-align:right;font-weight:700;color:${(d.valCobrado-d.valPago)>0?'var(--info)':'var(--muted)'};">${(d.valCobrado-d.valPago)>0?fmt(d.valCobrado-d.valPago):'—'}</td>
       <td style="padding:.5rem .75rem;text-align:right;font-weight:700;color:${d.valVencido>0?'var(--danger)':'var(--muted)'};">${d.valVencido>0?fmt(d.valVencido):'—'}</td>
     </tr>`).join('')}</tbody>
   </table>`;
@@ -20297,53 +20789,13 @@ alter table users add column if not exists email text;
 <div id="screen-faturamento" class="screen">
   <div class="container">
 
-    <!-- CADASTRO DE CLIENTES -->
-    <div class="rpt-section">
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem;">
-        <div class="rpt-section-title" style="margin-bottom:0;">🏢 CADASTRO DE CLIENTES</div>
-        <button class="btn btn-secondary btn-sm" onclick="toggleSecaoCadClientes()" id="btn-toggle-cad-clientes">+ CADASTRAR / EDITAR</button>
+    <!-- CADASTROS DO FATURAMENTO (clientes, apelidos, tarifas) -->
+    <div class="rpt-section" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+      <div>
+        <div class="rpt-section-title" style="margin-bottom:.2rem;">🏢 CADASTROS DO FATURAMENTO</div>
+        <div style="font-size:12px;color:var(--muted);" id="fatcad-resumo-barra">Clientes, apelidos (nomes repetidos) e tarifas por cliente, BL e tipo de carga.</div>
       </div>
-
-      <!-- Formulário (colapsável) -->
-      <div id="secao-cad-clientes" style="display:none;">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:1rem;margin-bottom:1rem;">
-          <div class="form-group">
-            <label>Cliente (nome exato do sistema) *</label>
-            <input type="text" id="cad-cli-nome" placeholder="ex: USIMINAS"
-              style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem 1rem;border-radius:8px;font-size:14px;outline:none;width:100%;text-transform:uppercase;"
-              oninput="this.value=this.value.toUpperCase()">
-          </div>
-          <div class="form-group">
-            <label>CNPJ</label>
-            <input type="text" id="cad-cli-cnpj" placeholder="00.000.000/0000-00" maxlength="18"
-              style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem 1rem;border-radius:8px;font-size:14px;outline:none;width:100%;font-family:'JetBrains Mono',monospace;"
-              oninput="formatCNPJ(this)">
-          </div>
-          <div class="form-group">
-            <label>E-mail de contato</label>
-            <input type="email" id="cad-cli-email" placeholder="faturamento@empresa.com.br"
-              style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem 1rem;border-radius:8px;font-size:14px;outline:none;width:100%;">
-          </div>
-          <div class="form-group">
-            <label>Responsável / Contato</label>
-            <input type="text" id="cad-cli-contato" placeholder="Nome do responsável"
-              style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem 1rem;border-radius:8px;font-size:14px;outline:none;width:100%;">
-          </div>
-          <div class="form-group">
-            <label>Telefone</label>
-            <input type="text" id="cad-cli-tel" placeholder="(00) 00000-0000"
-              style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem 1rem;border-radius:8px;font-size:14px;outline:none;width:100%;">
-          </div>
-          <div class="form-group" style="display:flex;align-items:flex-end;">
-            <div style="display:flex;gap:.5rem;width:100%;">
-              <button class="btn btn-primary btn-sm" style="flex:1;" onclick="salvarCadCliente()">✓ SALVAR CLIENTE</button>
-              <button class="btn btn-secondary btn-sm" onclick="limparCadCliente()">LIMPAR</button>
-            </div>
-          </div>
-        </div>
-        <!-- Lista de clientes cadastrados -->
-        <div id="cad-clientes-lista" style="overflow-x:auto;"></div>
-      </div>
+      <button class="btn btn-primary" onclick="abrirFatCadastros()">⚙ ABRIR CADASTROS</button>
     </div>
 
     <!-- CONFIGURAÇÃO DE TARIFA -->
@@ -20405,6 +20857,8 @@ alter table users add column if not exists email text;
             <option value="">Todos</option>
             <option value="vencido">⚠ Vencidos (não faturados)</option>
             <option value="cobrado">✓ Cobrados (faturados)</option>
+            <option value="receber">⏳ Enviados, a receber</option>
+            <option value="pago">💰 Pagos</option>
             <option value="estoque">📦 Em Estoque</option>
             <option value="incompleta">⏳ Descarga Incompleta</option>
             <option value="zerada">✓ Carga Zerada</option>
@@ -20435,6 +20889,27 @@ alter table users add column if not exists email text;
 <!-- ═══════════════════════════════════════════════════
      SCREEN: HISTÓRICO / ROLLBACK
 ═══════════════════════════════════════════════════ -->
+<!-- ═══════════════════════════════════════════════════
+     SCREEN: CADASTROS DO FATURAMENTO
+═══════════════════════════════════════════════════ -->
+<div id="screen-fat-cadastros" class="screen">
+  <div class="container">
+    <div class="rpt-section" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+      <div>
+        <div class="rpt-section-title" style="margin-bottom:.2rem;">🏢 CADASTROS DO FATURAMENTO</div>
+        <div style="font-size:12px;color:var(--muted);">Clientes, apelidos e tarifas. Nada aqui altera os registros de descarga, expedição ou carga geral.</div>
+      </div>
+      <button class="btn btn-secondary" onclick="openModule('faturamento')">← VOLTAR AO FATURAMENTO</button>
+    </div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem;">
+      <button class="btn btn-primary btn-sm"   id="fatcad-tab-clientes" onclick="fatCadTab('clientes')">🏢 CLIENTES</button>
+      <button class="btn btn-secondary btn-sm" id="fatcad-tab-apelidos" onclick="fatCadTab('apelidos')">🔗 NOMES REPETIDOS</button>
+      <button class="btn btn-secondary btn-sm" id="fatcad-tab-tarifas"  onclick="fatCadTab('tarifas')">💲 TARIFAS</button>
+    </div>
+    <div id="fatcad-conteudo"></div>
+  </div>
+</div>
+
 <div id="screen-historico" class="screen">
   <div class="container">
     <div class="rpt-section">
