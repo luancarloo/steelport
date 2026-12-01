@@ -1024,13 +1024,15 @@ function openNavio(nome, refresh){
     <div class="panel" style="background:var(--surface-2)"><h3 style="margin-bottom:8px">Faturar este navio</h3>
       ${fatFormHtml(n, serv)}
     </div>
+    ${relFormHtml(n, serv)}
     <div><h3 style="margin-bottom:8px">Serviços por função</h3>
       <div class="tbl-wrap"><table><thead><tr><th>Função / período</th><th class="n">Qtd</th><th class="n">Cobrado</th><th class="n">Custo</th></tr></thead><tbody>${Object.entries(porFunc).sort((a,b)=>b[1].v-a[1].v).map(([k,o]) => `<tr><td>${esc(k)}</td><td class="n">${o.q}</td><td class="n">${R(o.v)}</td><td class="n">${R(o.c)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nenhum serviço lançado para este navio.</td></tr>`}</tbody></table></div>
       <p style="margin-top:8px"><a href="#servicos" id="nv-ver">Ver lançamentos deste navio</a></p>
     </div>`;
-  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
+  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor","rl-de","rl-ate","rl-serv","rl-comp"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
   else showDialog(nome, body);
-  $$("#nf-form input, #nf-form textarea, #nf-form select, #cu-form input").forEach(el => el.addEventListener("input", () => el.dataset.dirty = "1"));
+  $$("#nf-form input, #nf-form textarea, #nf-form select, #cu-form input, #rl-form input, #rl-form select").forEach(el => el.addEventListener("input", () => el.dataset.dirty = "1"));
+  bindRelForm(n);
   $("#nv-ver").onclick = () => { $("#dlg").close(); S.fMesInit = true; $("#f-mes").value = ""; setOpts("#f-navio", [["",""],[nome,nome]]); $("#f-navio").value = nome; };
   const togTon = () => $$("#mod-form [data-ton]").forEach(el => el.hidden = $("#mod-tipo").value !== "tonelagem");
   togTon(); $("#mod-tipo").onchange = togTon;
@@ -1064,6 +1066,198 @@ function openNavio(nome, refresh){
       toast("Recebimento registrado."); }
     if (t.nfunrec){ await merge("config", "navios", {items:{[key]:{faturas:{[fid]:{recebido:false, recebidoEm:null}}}}}); toast("Nota reaberta. Se lançou no caixa, ajuste lá também."); }
   };
+}
+
+/* ---------- RELATÓRIO DO NAVIO PARA O CLIENTE (só valores cobrados; nunca o custo) ---------- */
+const CDN = "https://cdnjs.cloudflare.com/ajax/libs/";
+const LIBS = {};
+const carregaJs = url => LIBS[url] ||= new Promise((ok, erro) => { const s = document.createElement("script"); s.src = url; s.onload = ok;
+  s.onerror = () => { delete LIBS[url]; s.remove(); erro(new Error("sem conexão para carregar o gerador")); }; document.head.appendChild(s); });
+let logoCache = null;
+async function logoDataUrl(){ if (logoCache) return logoCache; const b = await (await fetch("logo-4sides.png", {cache:"force-cache"})).blob();
+  return logoCache = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); }
+async function logoJpeg(){ const src = await logoDataUrl(); const img = new Image(); img.src = src; await img.decode();
+  const c = document.createElement("canvas"); c.width = c.height = 300; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 300, 300); x.drawImage(img, 0, 0, 300, 300); return c.toDataURL("image/jpeg", 0.9); }
+function salvaBlob(nome, blob){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+// Paleta tirada da logo (preto e cinza da rosa dos ventos)
+const RC = {tinta:"16191D", grafite:"3A3F45", cinza:"8C9096", linha:"D9DCDF", claro:"ECEEF0", zebra:"F7F8F9"};
+const rgb = h => [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+const ORD_PER = ["07x19","07x13","13x19","07x01","19x07","19x01","01x07"];
+
+function relOpcoes(){ return {de:$("#rl-de")?.value || "", ate:$("#rl-ate")?.value || "", servico:$("#rl-serv")?.value || "", compl:($("#rl-comp")?.value || "").trim(), soAberto:!!$("#rl-aberto")?.checked}; }
+function relDados(n, o){
+  const T = tonSet(), ton = n.ton;
+  const linhas = allServ().filter(s => s.navio === n.nome && (!o.de || s.data >= o.de) && (!o.ate || s.data <= o.ate)
+      && (!o.servico || (s.descricao || "") === o.servico) && (!o.soAberto || s.fat !== "FATURADO"))
+    .sort((a,b) => a.data.localeCompare(b.data) || ORD_PER.indexOf(a.periodo) - ORD_PER.indexOf(b.periodo) || (a.funcao||"").localeCompare(b.funcao||"") || (a.nome||"").localeCompare(b.nome||"", "pt"));
+  const colunas = [
+    {h:"Data", k:"data", w:12, pw:18, al:"center"}, {h:"Terminal", k:"terminal", w:14, pw:22}, {h:"Função", k:"funcao", w:14, pw:26},
+    {h:"Período", k:"periodo", w:10, pw:16, al:"center"}, {h:"Serviço", k:"descricao", w:28}, {h:"Prestador", k:"nome", w:20, pw:34},
+    {h:"Dia", k:"dia", w:10, pw:16, al:"center"}, {h:"Requisitante", k:"requisitante", w:26, pw:48}];
+  if (!ton) colunas.push({h:"Valor", k:"valor", w:15, pw:26, al:"right", moeda:true});
+  const val = s => vCob(s, T);
+  const grupos = {};
+  for (const s of linhas){ const k = [s.funcao, s.periodo, s.dia || "Normal", ton ? "" : val(s)].join("|");
+    const g = grupos[k] ||= {desc:`${cap(s.funcao)} ${s.periodo}${s.dia && s.dia !== "Normal" ? " · " + s.dia : ""}`, q:0, unit:ton ? null : val(s), sub:0}; g.q++; g.sub += ton ? 0 : val(s); }
+  const resumo = Object.values(grupos).sort((a,b) => b.sub - a.sub || b.q - a.q);
+  const total = ton ? n.bruto : sum(linhas, val);
+  const datas = linhas.map(s => s.data);
+  const de = datas[0] || o.de, ate = datas[datas.length - 1] || o.ate;
+  const p = fiscal().prestador || {};
+  return {linhas, colunas, resumo, total, ton, n, val,
+    titulo:n.nome + (o.compl ? " · " + o.compl : ""),
+    subtitulo:`${de === ate ? "Data: " + fd(de) : "Período: " + fd(de) + " a " + fd(ate)}  ·  ${linhas.length} diária${linhas.length === 1 ? "" : "s"}${o.servico ? "  ·  " + o.servico : ""}`,
+    empresa:p.razao || "4SIDES LOGISTICA E SERVIÇOS LTDA", cnpj:fmtCnpj(p.cnpj || "29927450000106"),
+    emitido:new Date().toLocaleDateString("pt-BR"),
+    arquivo:("Relatório - " + n.nome + (o.compl ? " - " + o.compl : "")).replace(/[\\/:*?"<>|]+/g, "-")};
+}
+const celTxt = (s, c, d) => c.k === "data" ? fd(s.data).slice(0,5) + "/" + s.data.slice(2,4) : c.moeda ? R(d.val(s)) : String(s[c.k] ?? "");
+
+function relFormHtml(n, serv){
+  const servs = [...new Set(serv.map(s => s.descricao).filter(Boolean))].sort((a,b) => a.localeCompare(b, "pt"));
+  return `<div class="panel" style="background:var(--surface-2)"><h3 style="margin-bottom:4px">Relatório para o cliente</h3>
+    <p class="hint" style="margin-bottom:10px">Lista cada diária com o valor cobrado${n.ton ? " e o cálculo da tonelagem" : ""}. O valor pago aos prestadores não aparece.</p>
+    <form class="f" id="rl-form" autocomplete="off" onsubmit="return false">
+      <div class="fld"><label for="rl-de">De</label><input type="date" id="rl-de" value="${n.ini || ""}"></div>
+      <div class="fld"><label for="rl-ate">Até</label><input type="date" id="rl-ate" value="${n.fim || ""}"></div>
+      <div class="fld"><label for="rl-serv">Serviço</label><select id="rl-serv"><option value="">Todos</option>${servs.map(s => `<option>${esc(s)}</option>`).join("")}</select></div>
+      <div class="fld"><label for="rl-comp">Complemento do título</label><input id="rl-comp" placeholder="Ex.: Operação"></div>
+      ${n.ton ? "" : `<div class="fld"><label class="row" style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:13px"><input type="checkbox" id="rl-aberto"> só o que falta faturar</label></div>`}
+      <div class="fld"><div class="row"><button class="btn pri" type="button" id="rl-pdf">Baixar PDF</button><button class="btn" type="button" id="rl-xls">Baixar Excel</button></div></div>
+    </form><p class="hint" id="rl-info" style="margin-top:8px"></p></div>`;
+}
+function bindRelForm(n){
+  const info = () => { const d = relDados(n, relOpcoes()); $("#rl-info").textContent = d.linhas.length ? `${d.linhas.length} diária${d.linhas.length === 1 ? "" : "s"} no relatório · total ${R(d.total)}` : "Nenhum serviço nesse filtro."; };
+  $$("#rl-form input, #rl-form select").forEach(el => el.addEventListener("input", info)); info();
+  const run = async (btn, fn, rot) => { const d = relDados(n, relOpcoes()); if (!d.linhas.length){ toast("Nenhum serviço nesse filtro."); return; }
+    btn.disabled = true; btn.textContent = "Gerando…";
+    try { await fn(d); } catch (e) { toast("Não foi possível gerar: " + (e?.message || e)); }
+    finally { btn.disabled = false; btn.textContent = rot; } };
+  $("#rl-pdf").onclick = e => run(e.target, relPdf, "Baixar PDF");
+  $("#rl-xls").onclick = e => run(e.target, relXlsx, "Baixar Excel");
+}
+
+async function relPdf(d){
+  await carregaJs(CDN + "jspdf/2.5.1/jspdf.umd.min.js"); await carregaJs(CDN + "jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
+  const logo = await logoJpeg();
+  const doc = new window.jspdf.jsPDF({orientation:"landscape", unit:"mm", format:"a4", compress:true});
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12, TOPO = 41;
+  const cor = (k, f = "setTextColor") => doc[f](...rgb(RC[k]));
+  const desenhadas = new Set();
+  const cab = () => { const pg = doc.internal.getCurrentPageInfo().pageNumber; if (desenhadas.has(pg)) return; desenhadas.add(pg);
+    doc.addImage(logo, "JPEG", M - 1, 7, 28, 28, "logo4s");
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); cor("cinza"); doc.setCharSpace(0.6); doc.text("RELATÓRIO DE SERVIÇOS PRESTADOS", M + 31, 15); doc.setCharSpace(0);
+    doc.setFontSize(19); cor("tinta"); doc.text(doc.splitTextToSize(d.titulo, W - M * 2 - 31 - 80)[0], M + 31, 23.5);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); cor("grafite"); doc.text(d.subtitulo, M + 31, 30);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(9); cor("tinta"); doc.text(d.empresa, W - M, 15, {align:"right"});
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); cor("grafite"); doc.text("CNPJ " + d.cnpj, W - M, 20, {align:"right"}); doc.text("Emitido em " + d.emitido, W - M, 25, {align:"right"});
+    cor("tinta", "setDrawColor"); doc.setLineWidth(0.7); doc.line(M, 36, W - M, 36);
+    cor("cinza", "setDrawColor"); doc.setLineWidth(0.25); doc.line(M, 37.3, W - M, 37.3);
+  };
+  const cols = d.colunas;
+  const body = d.linhas.map(s => cols.map(c => celTxt(s, c, d)));
+  const colStyles = Object.fromEntries(cols.map((c, i) => [i, {halign:c.al || "left", ...(c.pw ? {cellWidth:c.pw} : {})}]));
+  const foot = d.ton ? null : [[{content:`TOTAL  ·  ${d.linhas.length} diária${d.linhas.length === 1 ? "" : "s"}`, colSpan:cols.length - 1, styles:{halign:"right"}}, {content:R(d.total), styles:{halign:"right"}}]];
+  doc.autoTable({head:[cols.map(c => c.h)], body, foot:foot || undefined, showFoot:"lastPage", startY:TOPO, margin:{top:TOPO, left:M, right:M, bottom:16},
+    theme:"plain", columnStyles:colStyles,
+    styles:{font:"helvetica", fontSize:8.4, cellPadding:{top:1.9, bottom:1.9, left:2, right:2}, textColor:rgb(RC.tinta), lineColor:rgb(RC.linha), overflow:"linebreak", valign:"middle"},
+    headStyles:{fillColor:rgb(RC.tinta), textColor:255, fontStyle:"bold", fontSize:8.2, halign:"center", cellPadding:{top:2.6, bottom:2.6, left:2, right:2}},
+    rowPageBreak:"avoid", bodyStyles:{lineWidth:{bottom:0.15}}, alternateRowStyles:{fillColor:rgb(RC.zebra)},
+    footStyles:{fillColor:rgb(RC.claro), textColor:rgb(RC.tinta), fontStyle:"bold", fontSize:9, lineWidth:{top:0.6}, lineColor:rgb(RC.tinta), cellPadding:{top:2.6, bottom:2.6, left:2, right:2}},
+    didDrawPage:cab});
+  // Resumo à direita
+  let y = doc.lastAutoTable.finalY + 8; const LR = 128;
+  const resumoBody = d.ton
+    ? [["Tonelagem", d.n.toneladas ? d.n.toneladas.toLocaleString("pt-BR", {maximumFractionDigits:3}) + " t" : "a definir"], ["Preço por tonelada", d.n.precoTon ? R(d.n.precoTon) : "a definir"], ...(d.n.adicional ? [["Adicional", R(d.n.adicional)]] : [])]
+    : d.resumo.map(g => [g.desc, String(g.q), R(g.unit), R(g.sub)]);
+  const resumoHead = d.ton ? [["Cobrança por tonelagem", ""]] : [["Resumo", "Qtd", "Unitário", "Subtotal"]];
+  if (y + 30 > H - 16){ doc.addPage(); y = TOPO; }
+  doc.autoTable({head:resumoHead, body:resumoBody, startY:y, margin:{top:TOPO, left:W - M - LR, right:M, bottom:16}, tableWidth:LR, theme:"plain",
+    styles:{font:"helvetica", fontSize:8.4, cellPadding:{top:1.7, bottom:1.7, left:2, right:2}, textColor:rgb(RC.tinta), lineColor:rgb(RC.linha)},
+    headStyles:{fillColor:rgb(RC.claro), textColor:rgb(RC.grafite), fontStyle:"bold", lineWidth:{bottom:0.4}, lineColor:rgb(RC.cinza)},
+    bodyStyles:{lineWidth:{bottom:0.15}}, columnStyles:d.ton ? {1:{halign:"right"}} : {1:{halign:"center", cellWidth:14}, 2:{halign:"right", cellWidth:26}, 3:{halign:"right", cellWidth:28}},
+    didParseCell:h => { if (h.section === "head" && h.column.index > 0) h.cell.styles.halign = d.ton ? "right" : h.column.index === 1 ? "center" : "right"; },
+    didDrawPage:cab});
+  y = doc.lastAutoTable.finalY + 3;
+  if (y + 13 > H - 16){ doc.addPage(); cab(); y = TOPO; }
+  cor("tinta", "setFillColor"); doc.rect(W - M - LR, y, LR, 11, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(255); doc.setCharSpace(0.5); doc.text("TOTAL DO RELATÓRIO", W - M - LR + 3.5, y + 7.1); doc.setCharSpace(0);
+  doc.setFontSize(13); doc.text(R(d.total), W - M - 3.5, y + 7.5, {align:"right"});
+  // Rodapé
+  const pags = doc.getNumberOfPages();
+  for (let i = 1; i <= pags; i++){ doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); cor("cinza");
+    cor("linha", "setDrawColor"); doc.setLineWidth(0.2); doc.line(M, H - 10.5, W - M, H - 10.5);
+    doc.text(`${d.empresa}  ·  ${d.n.nome}`, M, H - 6.5); doc.text(`Página ${i} de ${pags}`, W - M, H - 6.5, {align:"right"}); }
+  doc.save(d.arquivo + ".pdf");
+}
+
+async function relXlsx(d){
+  await carregaJs(CDN + "exceljs/4.4.0/exceljs.min.js");
+  const logo = await logoDataUrl();
+  const wb = new window.ExcelJS.Workbook(); wb.creator = "4Sides"; wb.created = new Date();
+  const cols = d.colunas, nc = cols.length, L = i => String.fromCharCode(64 + i);
+  const ws = wb.addWorksheet("Relatório", {views:[{state:"frozen", ySplit:7, showGridLines:false}],
+    pageSetup:{paperSize:9, orientation:"landscape", fitToPage:true, fitToWidth:1, fitToHeight:0, horizontalCentered:true, printTitlesRow:"7:7", margins:{left:.35, right:.35, top:.45, bottom:.55, header:.2, footer:.25}},
+    headerFooter:{oddFooter:`&L&8&K8C9096${d.empresa.replace(/&/g, "&&")}&R&8&K8C9096Página &P de &N`}});
+  ws.columns = cols.map(c => ({width:c.w}));
+  const font = (o = {}) => ({name:"Calibri", size:10, color:{argb:"FF" + RC.tinta}, ...o});
+  const fill = h => ({type:"pattern", pattern:"solid", fgColor:{argb:"FF" + h}});
+  const borda = (h, st = "thin") => ({style:st, color:{argb:"FF" + h}});
+  // Cabeçalho com a logo
+  [8, 15, 30, 17, 14, 6].forEach((h, i) => ws.getRow(i + 1).height = h);
+  ws.addImage(wb.addImage({base64:logo, extension:"png"}), {tl:{col:0.1, row:0.25}, ext:{width:104, height:104}, editAs:"oneCell"});
+  const put = (ref, v, f, al) => { const c = ws.getCell(ref); c.value = v; c.font = font(f); if (al) c.alignment = al; return c; };
+  put("C2", "RELATÓRIO DE SERVIÇOS PRESTADOS", {size:9, bold:true, color:{argb:"FF" + RC.cinza}});
+  put("C3", d.titulo, {size:20, bold:true}, {vertical:"middle"});
+  put("C4", d.subtitulo, {size:10, color:{argb:"FF" + RC.grafite}});
+  put(L(nc) + "2", d.empresa, {size:10, bold:true}, {horizontal:"right"});
+  put(L(nc) + "3", "CNPJ " + d.cnpj, {size:9.5, color:{argb:"FF" + RC.grafite}}, {horizontal:"right", vertical:"middle"});
+  put(L(nc) + "4", "Emitido em " + d.emitido, {size:9.5, color:{argb:"FF" + RC.grafite}}, {horizontal:"right"});
+  for (let i = 1; i <= nc; i++) ws.getCell(L(i) + "5").border = {bottom:borda(RC.tinta, "medium")};
+  // Tabela
+  const hr = ws.getRow(7); hr.height = 22;
+  cols.forEach((c, i) => { const cell = hr.getCell(i + 1); cell.value = c.h; cell.font = font({bold:true, color:{argb:"FFFFFFFF"}}); cell.fill = fill(RC.tinta);
+    cell.alignment = {horizontal:"center", vertical:"middle"}; });
+  let r = 8;
+  d.linhas.forEach((s, idx) => { const row = ws.getRow(r); row.height = 17;
+    cols.forEach((c, i) => { const cell = row.getCell(i + 1);
+      if (c.k === "data"){ const [y, m, dd] = s.data.split("-").map(Number); cell.value = new Date(Date.UTC(y, m - 1, dd)); cell.numFmt = "dd/mm/yyyy"; }
+      else if (c.moeda){ cell.value = d.val(s); cell.numFmt = '"R$" #,##0.00'; }
+      else cell.value = s[c.k] ?? "";
+      cell.font = font(); cell.alignment = {horizontal:c.al || "left", vertical:"middle"};
+      cell.border = {bottom:borda(RC.linha, "hair")}; if (idx % 2) cell.fill = fill(RC.zebra); });
+    r++; });
+  const ult = r - 1;
+  if (!d.ton){ const row = ws.getRow(r); row.height = 22;
+    ws.mergeCells(`A${r}:${L(nc - 1)}${r}`);
+    const lab = row.getCell(1); lab.value = `TOTAL  ·  ${d.linhas.length} diária${d.linhas.length === 1 ? "" : "s"}`; lab.alignment = {horizontal:"right", vertical:"middle"};
+    const tot = row.getCell(nc); tot.value = {formula:`SUM(${L(nc)}8:${L(nc)}${ult})`, result:d.total}; tot.numFmt = '"R$" #,##0.00'; tot.alignment = {horizontal:"right", vertical:"middle"};
+    for (let i = 1; i <= nc; i++){ const c = row.getCell(i); c.font = font({bold:true, size:11}); c.fill = fill(RC.claro); c.border = {top:borda(RC.tinta, "medium")}; }
+    r++; }
+  // Resumo (últimas colunas, à direita)
+  r += 1;
+  const a = nc - 3, rr = (lab, q, u, s, est = {}) => { const row = ws.getRow(r); row.height = 17;
+    ws.mergeCells(`${L(a - 1)}${r}:${L(a)}${r}`);
+    [[a - 1, lab, "left"], [a, undefined, "left"], [a + 1, q, "center"], [a + 2, u, "right"], [a + 3, s, "right"]].forEach(([ci, v, h]) => { const c = row.getCell(ci); if (v !== undefined) c.value = v; c.font = font(est.font || {}); c.alignment = {horizontal:h, vertical:"middle"};
+      if (typeof v === "number" && ci > a + 1) c.numFmt = '"R$" #,##0.00'; if (ci === a + 1 && typeof v === "number" && d.ton) c.numFmt = '#,##0.000 "t"';
+      if (est.fill) c.fill = fill(est.fill); c.border = est.border || {bottom:borda(RC.linha, "hair")}; });
+    r++; };
+  if (d.ton){
+    rr("Cobrança por tonelagem", "Toneladas", "Preço/t", "Valor", {font:{bold:true, color:{argb:"FF" + RC.grafite}}, fill:RC.claro, border:{bottom:borda(RC.cinza)}});
+    rr("Tonelagem do navio", d.n.toneladas || 0, d.n.precoTon || 0, (d.n.toneladas || 0) * (d.n.precoTon || 0));
+    if (d.n.adicional) rr("Adicional", "", "", d.n.adicional);
+  } else {
+    rr("Resumo", "Qtd", "Unitário", "Subtotal", {font:{bold:true, color:{argb:"FF" + RC.grafite}}, fill:RC.claro, border:{bottom:borda(RC.cinza)}});
+    d.resumo.forEach(g => rr(g.desc, g.q, g.unit, g.sub));
+  }
+  r += 1;
+  const tr = ws.getRow(r); tr.height = 26; ws.mergeCells(`${L(a - 1)}${r}:${L(nc - 1)}${r}`);
+  const tl = tr.getCell(a - 1); tl.value = "TOTAL DO RELATÓRIO"; tl.font = font({bold:true, color:{argb:"FFFFFFFF"}}); tl.alignment = {horizontal:"left", vertical:"middle", indent:1};
+  const tv = tr.getCell(nc); tv.value = d.total; tv.numFmt = '"R$" #,##0.00'; tv.font = font({bold:true, size:13, color:{argb:"FFFFFFFF"}}); tv.alignment = {horizontal:"right", vertical:"middle"};
+  for (let i = a - 1; i <= nc; i++) tr.getCell(i).fill = fill(RC.tinta);
+  ws.pageSetup.printArea = `A1:${L(nc)}${r}`;
+  const buf = await wb.xlsx.writeBuffer();
+  salvaBlob(d.arquivo + ".xlsx", new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
 }
 
 /* ---------- NFS-e (emissor local no PC) ---------- */
