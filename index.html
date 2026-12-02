@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.37 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.40 · Acesso restrito</div>
   </div>
 </div>
 
@@ -844,6 +844,18 @@ body{
         <p>Backup automático diário. Exporte e restaure todos os dados do sistema.</p>
         <div class="module-stats">
           <div class="mini-stat" style="background:rgba(99,102,241,.08);border-color:rgba(99,102,241,.2);">Último: <span id="home-backup-last" style="color:#818cf8;">—</span></div>
+        </div>
+      </div>
+
+      <!-- CONTROLE A BORDO -->
+      <div class="module-card" id="card-bordo" onclick="openModule('bordo')" style="border-color:rgba(56,189,248,.25);display:none;">
+        <div style="position:absolute;inset:0;background:radial-gradient(ellipse at 50% 0%,rgba(56,189,248,.08),transparent 70%);pointer-events:none;"></div>
+        <div class="module-icon">⚓</div>
+        <h2 style="color:#38bdf8;">CONTROLE A BORDO</h2>
+        <p>Separação por BL dentro do navio: mapeamento das pilhas no porão e saída pela plataforma.</p>
+        <div class="module-stats">
+          <div><span id="home-bordo-mapeadas">0</span> bobinas mapeadas</div>
+          <div><span id="home-bordo-saidas">0</span> saíram hoje</div>
         </div>
       </div>
 
@@ -1577,6 +1589,9 @@ body{
               <input type="checkbox" id="perm-granel" style="accent-color:#22d3ee;width:16px;height:16px;"> 🫗 Granel
             </label>
             <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:14px;font-weight:600;color:var(--text);">
+              <input type="checkbox" id="perm-bordo" style="accent-color:#38bdf8;width:16px;height:16px;"> ⚓ Controle a Bordo
+            </label>
+            <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:14px;font-weight:600;color:var(--text);">
               <input type="checkbox" id="perm-cg-relatorio" style="accent-color:#f97316;width:16px;height:16px;"> 📊 CG · Relatório
             </label>
           </div>
@@ -2007,6 +2022,7 @@ function applySessionUI(){
     if(fuCard)   fuCard.style.display='';
   const cgCard=document.getElementById('card-carga-geral'); if(cgCard) cgCard.style.display='';
     const grCard=document.getElementById('card-granel'); if(grCard) grCard.style.display='';
+    const bdCard=document.getElementById('card-bordo'); if(bdCard) bdCard.style.display='';
     const badge = document.getElementById('api-status-badge');
     if(badge) badge.innerHTML = (SUPA_URL && SUPA_KEY)
       ? 'Status: <span style="color:var(--success);">✓ CONECTADO</span>'
@@ -2025,6 +2041,7 @@ function applySessionUI(){
     if(fuCard)   fuCard.style.display='none';
   const cgCard2=document.getElementById('card-carga-geral'); if(cgCard2) cgCard2.style.display='none';
     const grCard2=document.getElementById('card-granel'); if(grCard2) grCard2.style.display='none';
+    const bdCard2=document.getElementById('card-bordo'); if(bdCard2) bdCard2.style.display='none';
   } else {
     // operator
     if(descCard) descCard.style.display=(perms.descarga===false)?'none':'';
@@ -2044,6 +2061,8 @@ function applySessionUI(){
     if(cgCard3) cgCard3.style.display=(perms.cargaGeral===true||perms.cgRelatorio===true)?'':'none';
     const grCard3=document.getElementById('card-granel');
     if(grCard3) grCard3.style.display=(perms.granel===true)?'':'none';
+    const bdCard=document.getElementById('card-bordo');
+    if(bdCard) bdCard.style.display=(perms.bordo===true)?'':'none';
   }
 }
 
@@ -2068,6 +2087,7 @@ function canAccess(mod){
   if(mod==='followup')   return (perms.followup    === true);
   if(mod==='carga-geral')return (perms.cargaGeral===true || perms.cgRelatorio===true);
   if(mod==='granel')     return (perms.granel      === true);
+  if(mod==='bordo')      return (perms.bordo       === true);
   return false;
 }
 
@@ -2163,6 +2183,7 @@ async function saveUser(){
         mapeamento:  document.getElementById('perm-mapeamento').checked,
         cargaGeral:  document.getElementById('perm-carga-geral').checked,
         granel:      document.getElementById('perm-granel').checked,
+        bordo:       document.getElementById('perm-bordo').checked,
         cgRelatorio: document.getElementById('perm-cg-relatorio').checked
       };
   // Armazéns permitidos (vazio = todos)
@@ -2215,6 +2236,7 @@ function editUser(id){
     document.getElementById('perm-mapeamento').checked  = u.perms?.mapeamento  === true;
     document.getElementById('perm-carga-geral').checked   = u.perms?.cargaGeral  === true;
     document.getElementById('perm-granel').checked        = u.perms?.granel      === true;
+    document.getElementById('perm-bordo').checked         = u.perms?.bordo       === true;
     document.getElementById('perm-cg-relatorio').checked  = u.perms?.cgRelatorio === true;
   }
   // Populate armazens
@@ -2258,6 +2280,7 @@ function clearUserForm(){
   document.getElementById('perm-mapeamento').checked=false;
   document.getElementById('perm-carga-geral').checked=false;
   document.getElementById('perm-granel').checked=false;
+  document.getElementById('perm-bordo').checked=false;
   document.getElementById('perm-cg-relatorio').checked=false;
   // Deselect all armazens (= access to all)
   const sel=document.getElementById('uf-armazens');
@@ -2999,6 +3022,7 @@ async function openModule(mod){
   if(mod==='descarga')   { buildFilterSelects('d'); applyFilters('d'); preencherDataPeriodoLote('d'); }
   if(mod==='expedicao')  { buildFilterSelects('e'); applyFilters('e'); preencherDataPeriodoLote('e'); }
   if(mod==='database')   { buildDBNavSelect(); renderCoilsGrouped(); renderNaviosList(); }
+  if(mod==='bordo')      { loadBordo(); }
   if(mod==='relatorios') {
     buildRptSelects(); renderRptSummary(); renderReport();
     _rptGarantirCG();   // sem isto, um login cuja carga de fundo falhou fica sem os navios da carga geral
@@ -3804,17 +3828,34 @@ function _bobLimpaLeitura(txt){
 // HD4251126B11), e par junto vira pergunta ao operador, nunca escolha às cegas.
 function _bobSemZeros(s){ return String(s||'').toUpperCase().replace(/-/g, '').replace(/^0+/, ''); }
 
-function _bobIndice(){
-  if(_bobIdx && _bobIdxTam === coilsDB.length) return _bobIdx;
-  _bobIdx = new Map();
-  for(const c of coilsDB){
+// Em que lista a leitura procura. No módulo CONTROLE A BORDO o banco é outro
+// (bordo_bobinas, do navio do serviço): sem isto a câmera diria que toda bobina
+// do navio "não está no estoque".
+function _bobUniverso(){
+  const d = _bobCam && _bobCam.destino;
+  if((d==='bordo-porao' || d==='bordo-plataforma')
+     && typeof bordoBobinas!=='undefined' && bordoBobinas.length){
+    const n = (typeof _bordoNavio!=='undefined' && _bordoNavio) ? _bordoNavio : '';
+    const doNavio = n ? bordoBobinas.filter(b=>String(b.navio||'').trim().toUpperCase()===n) : [];
+    return doNavio.length ? doNavio : bordoBobinas;
+  }
+  return coilsDB;
+}
+
+const _bobIdxCache = new WeakMap();
+function _bobIndice(lista){
+  const base = lista || coilsDB;
+  const hit = _bobIdxCache.get(base);
+  if(hit && hit.tam === base.length) return hit.idx;
+  const idx = new Map();
+  for(const c of base){
     if(!c.coil) continue;
     const k = _bobSemZeros(c.coil);
-    if(!_bobIdx.has(k)) _bobIdx.set(k, []);
-    _bobIdx.get(k).push(c);
+    if(!idx.has(k)) idx.set(k, []);
+    idx.get(k).push(c);
   }
-  _bobIdxTam = coilsDB.length;
-  return _bobIdx;
+  _bobIdxCache.set(base, {idx, tam:base.length});
+  return idx;
 }
 
 // Casa o que foi lido com uma bobina do banco.
@@ -3832,14 +3873,15 @@ function _bobIndice(){
 function _bobAcha(lido){
   const s = _bobLimpaLeitura(lido);
   if(!s) return null;
-  const exato = coilsDB.find(c => c.coil === s);
+  const uni = _bobUniverso();
+  const exato = uni.find(c => c.coil === s);
   if(exato) return { coil: exato.coil, db: exato, ajuste: '' };
   // sobrou dúvida sobre o T? tenta a outra forma antes de desistir
   if(/^T[0-9]/.test(s)){
-    const semT = coilsDB.find(c => c.coil === s.slice(1));
+    const semT = uni.find(c => c.coil === s.slice(1));
     if(semT) return { coil: semT.coil, db: semT, ajuste: '' };
   }
-  const cands = _bobIndice().get(_bobSemZeros(s)) || [];
+  const cands = _bobIndice(uni).get(_bobSemZeros(s)) || [];
   if(cands.length === 1) return { coil: cands[0].coil, db: cands[0], ajuste: 'zero à esquerda' };
   if(cands.length > 1)  return { coil: null, db: null, ambiguo: cands.map(c => c.coil) };
   return { coil: s, db: null, ajuste: '' };   // fora do banco — addCoilLote avisa
@@ -3946,6 +3988,23 @@ function _bobRetomar(){
 // Entrega a bobina lida ao lote reusando addCoilLote, que já sabe dizer se ela
 // não está no banco, se já foi descarregada ou se está repetida.
 function _bobEntrega(px, coil, ajuste){
+  // CONTROLE A BORDO: porão (mapa das pilhas) e plataforma (caminhão).
+  if(_bobCam && (_bobCam.destino==='bordo-porao' || _bobCam.destino==='bordo-plataforma')){
+    const fn = _bobCam.destino==='bordo-porao' ? bordoLeituraPorao : bordoLeituraPlataforma;
+    Promise.resolve(fn(coil, true)).then(r=>{
+      if(r && r.erro){
+        _bobBip(false);
+        _bobRegistra('✕ ' + coil + '  ' + r.erro, '#ef4444');
+        _bobPausa(r.erro);
+      }else{
+        _bobBip(true);
+        _bobRegistra((r&&r.aviso?'⚠ ':'✓ ') + coil + '  ' + ((r&&r.msg)||'registrada'), r&&r.aviso?'#f59e0b':'#22c55e');
+        if(r && r.aviso){ _bobPausa(r.aviso); }       // BL diferente: o conferente tem de ver
+        else{ _bobRetomar(); _bobMsg('✓ ' + coil + ' — ' + ((r&&r.msg)||''), '#22c55e'); }
+      }
+    });
+    return;
+  }
   // Mapeamento da pilha: a bobina lida vai para a sessão, não para o lote.
   if(_bobCam && _bobCam.destino === 'mapa'){
     Promise.resolve(mapSessaoAdd(coil, true)).then(r=>{
@@ -13930,6 +13989,794 @@ function fatCadLimparTarifaBL(bl){
   showToast('✓ BL '+bl+' voltou para a tarifa do cliente.','#22c55e','#000');
 }
 
+
+// ══════════════════════════════════════════════════════════════════
+// CONTROLE A BORDO — separação de bobinas por BL dentro do navio
+// ══════════════════════════════════════════════════════════════════
+// Serviço feito NO NAVIO, antes (ou independente) da descarga: o conferente lê a
+// etiqueta da bobina no porão, o sistema diz de que BL ela é, e isso vira o mapa
+// das pilhas por porão. Na plataforma, cada caminhão recebe bobinas de UM BL só —
+// misturar BL no mesmo caminhão é o erro que este módulo existe para evitar.
+//
+// Banco PRÓPRIO (bordo_bobinas): o navio deste serviço pode não descarregar aqui,
+// e o `coilsdb` do armazém não deve ser poluído com ele. Quando a bobina não está
+// no banco do bordo, a busca ainda tenta o banco do armazém, se ele já estiver
+// carregado — assim o mesmo navio atendido nos dois lugares não precisa de duas
+// importações. Tabelas: bordo.sql.
+let bordoBobinas=[], bordoMapa=[], bordoPlat=[], bordoFila=[];
+let _bordoCarregado=false, _bordoNavio='', _bordoAba='banco';
+try{ bordoBobinas=JSON.parse(localStorage.getItem('sp_bordo_bob') ||'[]'); }catch(e){ bordoBobinas=[]; }
+try{ bordoMapa   =JSON.parse(localStorage.getItem('sp_bordo_mapa')||'[]'); }catch(e){ bordoMapa=[]; }
+try{ bordoPlat   =JSON.parse(localStorage.getItem('sp_bordo_plat')||'[]'); }catch(e){ bordoPlat=[]; }
+try{ bordoFila   =JSON.parse(localStorage.getItem('sp_bordo_fila')||'[]'); }catch(e){ bordoFila=[]; }
+try{ _bordoNavio =localStorage.getItem('sp_bordo_navio')||''; }catch(e){ _bordoNavio=''; }
+
+function _bordoSalvaLocal(){
+  try{
+    localStorage.setItem('sp_bordo_bob',  JSON.stringify(bordoBobinas));
+    localStorage.setItem('sp_bordo_mapa', JSON.stringify(bordoMapa));
+    localStorage.setItem('sp_bordo_plat', JSON.stringify(bordoPlat));
+    localStorage.setItem('sp_bordo_fila', JSON.stringify(bordoFila));
+    localStorage.setItem('sp_bordo_navio', _bordoNavio||'');
+  }catch(e){ console.warn('[bordo] localStorage cheio:', e.message); }
+}
+
+// A bordo o sinal cai o tempo todo: o que não sobe fica numa fila e é reenviado
+// sozinho na próxima vez que o módulo abrir ou que a tela voltar.
+function _bordoEnfileira(tbl, metodo, corpo, chave){
+  bordoFila.push({tbl, metodo, corpo, chave, quando:new Date().toISOString()});
+  _bordoSalvaLocal();
+  _bordoAtualizaFila();
+}
+function _bordoPendentes(){ return bordoFila.length; }
+function _bordoAtualizaFila(){
+  const el=document.getElementById('bordo-fila');
+  if(!el) return;
+  el.innerHTML = bordoFila.length
+    ? `<span style="color:var(--accent);font-size:11px;font-family:'JetBrains Mono',monospace;">⚠ ${bordoFila.length} lançamento(s) ainda não enviado(s)</span>
+       <button class="btn btn-secondary btn-sm" style="font-size:10px;margin-left:.4rem;" onclick="bordoEnviarFila(true)">↻ ENVIAR AGORA</button>`
+    : `<span style="color:var(--success);font-size:11px;font-family:'JetBrains Mono',monospace;">✓ tudo sincronizado</span>`;
+}
+async function _bordoEnvia(tbl, metodo, corpo, chave){
+  if(!SUPA_URL||!SUPA_KEY){ _bordoEnfileira(tbl,metodo,corpo,chave); return false; }
+  try{
+    if(metodo==='DELETE') await supa(`${tbl}?${chave}`, {method:'DELETE',headers:{'Prefer':'return=minimal'}});
+    else await supa(`${tbl}?on_conflict=${tbl==='bordo_mapa'?'chave':'id'}`,
+      {method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(corpo)});
+    return true;
+  }catch(e){
+    _bordoEnfileira(tbl,metodo,corpo,chave);
+    return false;
+  }
+}
+async function bordoEnviarFila(avisar){
+  if(!bordoFila.length){ if(avisar) showToast('Nada pendente.','#22c55e','#000'); return 0; }
+  if(!SUPA_URL||!SUPA_KEY){ if(avisar) showToast('Sem conexão com o servidor.','#e05c1a','#fff'); return 0; }
+  const resta=[]; let n=0;
+  for(const it of bordoFila){
+    try{
+      if(it.metodo==='DELETE') await supa(`${it.tbl}?${it.chave}`,{method:'DELETE',headers:{'Prefer':'return=minimal'}});
+      else await supa(`${it.tbl}?on_conflict=${it.tbl==='bordo_mapa'?'chave':'id'}`,
+        {method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(it.corpo)});
+      n++;
+    }catch(e){ resta.push(it); }
+  }
+  bordoFila=resta; _bordoSalvaLocal(); _bordoAtualizaFila();
+  if(avisar) showToast(n?`✓ ${n} lançamento(s) enviado(s).`:'⚠ Não consegui enviar — tente de novo.',
+                       n?'#22c55e':'#e05c1a', n?'#000':'#fff');
+  return n;
+}
+
+async function loadBordo(forcar){
+  _bordoRender();
+  if(!SUPA_URL||!SUPA_KEY) return;
+  await bordoEnviarFila(false);
+  try{
+    const [b,m,p]=await Promise.all([
+      supaAll('bordo_bobinas?select=*&order=coil.asc').catch(e=>{throw e;}),
+      supaAll('bordo_mapa?select=*&order=chave.asc').catch(e=>{throw e;}),
+      supaAll('bordo_plataforma?select=*&order=created_at.asc').catch(e=>{throw e;})
+    ]);
+    bordoBobinas=b; bordoMapa=m; bordoPlat=p;
+    _bordoCarregado=true;
+    _bordoSalvaLocal();
+  }catch(e){
+    const falta=/bordo_/.test(e.message||'')||/42P01|does not exist/i.test(e.message||'');
+    showToast(falta?'⚠ Rode o bordo.sql no Supabase — as tabelas do controle a bordo ainda não existem.'
+                   :'⚠ Não consegui carregar o controle a bordo: '+e.message,'#e05c1a','#fff');
+  }
+  _bordoRender();
+}
+
+// ── utilitários ───────────────────────────────────────────────
+function _bordoNorm(s){ return String(s||'').trim().toUpperCase(); }
+function bordoNaviosDoServico(){
+  return [...new Set(bordoBobinas.map(b=>_bordoNorm(b.navio)).filter(Boolean))].sort(_ordemNatural);
+}
+function bordoBobinasDoNavio(nav){
+  const n=_bordoNorm(nav);
+  return n ? bordoBobinas.filter(b=>_bordoNorm(b.navio)===n) : bordoBobinas;
+}
+// Acha a bobina pelo número: primeiro no banco do bordo, depois no do armazém.
+function bordoAchaBobina(coil){
+  const c=_bordoNorm(coil); if(!c) return null;
+  const doNavio=bordoBobinasDoNavio(_bordoNavio);
+  let hit=doNavio.find(b=>_bordoNorm(b.coil)===c) || bordoBobinas.find(b=>_bordoNorm(b.coil)===c);
+  if(hit) return {coil:hit.coil, bl:hit.bl||'', navio:hit.navio||'', cliente:hit.cliente||'',
+                  produto:hit.produto||'', armazem:hit.armazem||'', pesob:hit.pesob||0, origem:'bordo'};
+  if(typeof coilsDB!=='undefined' && coilsDB.length){
+    const g=coilsDB.find(x=>_bordoNorm(x.coil)===c);
+    if(g) return {coil:g.coil, bl:g.bl||'', navio:g.navio||'', cliente:g.cliente||'',
+                  produto:g.produto||'', armazem:g.armazem||'', pesob:g.pesob||0, origem:'armazem'};
+  }
+  return null;
+}
+// Bobinas cujo final bate com o que foi digitado (mesmo critério da descarga).
+function bordoSugestoes(trecho, limite){
+  const t=_bordoNorm(trecho); if(t.length<3) return [];
+  const base=bordoBobinasDoNavio(_bordoNavio);
+  const lista=base.length?base:bordoBobinas;
+  return lista.filter(b=>_bordoNorm(b.coil).endsWith(t)||_bordoNorm(b.coil).includes(t)).slice(0,limite||8);
+}
+function bordoPosicao(coil){
+  const c=_bordoNorm(coil), n=_bordoNorm(_bordoNavio);
+  return bordoMapa.find(m=>_bordoNorm(m.coil)===c && (!n||_bordoNorm(m.navio)===n))||null;
+}
+function bordoSaiu(coil){
+  const c=_bordoNorm(coil), n=_bordoNorm(_bordoNavio);
+  return bordoPlat.find(p=>_bordoNorm(p.coil)===c && (!n||_bordoNorm(p.navio)===n))||null;
+}
+
+// ── tela ──────────────────────────────────────────────────────
+const _bdS='background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.6rem .9rem;border-radius:8px;font-size:14px;outline:none;width:100%;';
+const _bdTh="padding:.5rem .75rem;text-align:left;font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--muted);letter-spacing:1px;white-space:nowrap;";
+const _bdTd='padding:.5rem .75rem;font-size:13px;';
+
+function bordoSetNavio(nav){ _bordoNavio=_bordoNorm(nav); _bordoSalvaLocal(); _bordoRender(); }
+function bordoTab(aba){ _bordoAba=aba; _bordoRender(); }
+
+function _bordoResumoNavio(){
+  const el=document.getElementById('bordo-navio-resumo'); if(!el) return;
+  if(!_bordoNavio){ el.innerHTML='Escolha o navio para começar. A lista vem do banco de bobinas deste serviço (aba BANCO DE BOBINAS).'; return; }
+  const bobs=bordoBobinasDoNavio(_bordoNavio);
+  const n=_bordoNorm(_bordoNavio);
+  const mapeadas=bordoMapa.filter(m=>_bordoNorm(m.navio)===n).length;
+  const saidas=bordoPlat.filter(p=>_bordoNorm(p.navio)===n).length;
+  const bls=[...new Set(bobs.map(b=>_bordoNorm(b.bl)).filter(Boolean))];
+  el.innerHTML=`<b style="color:var(--text);">${bobs.length.toLocaleString('pt-BR')}</b> bobina(s) no banco ·
+    <b style="color:var(--text);">${bls.length}</b> BL(s) ·
+    <b style="color:#38bdf8;">${mapeadas.toLocaleString('pt-BR')}</b> mapeada(s) no porão ·
+    <b style="color:var(--exp);">${saidas.toLocaleString('pt-BR')}</b> já saíram pela plataforma ·
+    faltam <b style="color:var(--accent);">${Math.max(0,bobs.length-mapeadas).toLocaleString('pt-BR')}</b> a mapear`;
+}
+
+function _bordoRender(){
+  const sel=document.getElementById('bordo-navio');
+  if(sel){
+    const navios=bordoNaviosDoServico();
+    if(!_bordoNavio && navios.length===1) _bordoNavio=navios[0];
+    sel.innerHTML='<option value="">— selecione o navio —</option>'
+      +navios.map(n=>`<option value="${_esc(n)}"${n===_bordoNavio?' selected':''}>${_esc(n)}</option>`).join('');
+  }
+  ['banco','porao','plataforma','resumo'].forEach(a=>{
+    const b=document.getElementById('bordo-tab-'+a);
+    if(b) b.className='btn btn-sm '+(a===_bordoAba?'btn-primary':'btn-secondary');
+  });
+  _bordoAtualizaFila();
+  _bordoResumoNavio();
+  const c=document.getElementById('bordo-conteudo');
+  if(c){
+    c.innerHTML = _bordoAba==='banco'      ? _bordoHtmlBanco()
+                : _bordoAba==='porao'      ? _bordoHtmlPorao()
+                : _bordoAba==='plataforma' ? _bordoHtmlPlataforma()
+                : _bordoHtmlResumo();
+  }
+  const hm=document.getElementById('home-bordo-mapeadas'); if(hm) hm.textContent=bordoMapa.length;
+  const hs=document.getElementById('home-bordo-saidas');
+  if(hs) hs.textContent=bordoPlat.filter(p=>p.data===dataOperacional()).length;
+}
+
+// ── ABA: PORÃO (mapa das pilhas) ──────────────────────────────
+// Uma bobina tem UMA posição: a chave do mapa é navio|coil. Ler de novo numa outra
+// pilha move a bobina (acontece o tempo todo quando a estiva remaneja).
+let _bordoPorao='', _bordoPilha='';
+try{ _bordoPorao=localStorage.getItem('sp_bordo_porao')||''; _bordoPilha=localStorage.getItem('sp_bordo_pilha')||''; }catch(e){}
+function bordoSetPorao(v){ _bordoPorao=_bordoNorm(v); try{localStorage.setItem('sp_bordo_porao',_bordoPorao);}catch(e){} _bordoRender(); }
+function bordoSetPilha(v){ _bordoPilha=_bordoNorm(v); try{localStorage.setItem('sp_bordo_pilha',_bordoPilha);}catch(e){} _bordoRender(); }
+
+function _bordoMapaDoNavio(){
+  const n=_bordoNorm(_bordoNavio);
+  return bordoMapa.filter(m=>!n||_bordoNorm(m.navio)===n);
+}
+function _bordoItensDaPilha(porao,pilha){
+  return _bordoMapaDoNavio()
+    .filter(m=>_bordoNorm(m.porao)===_bordoNorm(porao) && _bordoNorm(m.pilha)===_bordoNorm(pilha))
+    .sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+}
+function _bordoBLsDaPilha(porao,pilha){
+  const m=new Map();
+  _bordoItensDaPilha(porao,pilha).forEach(x=>{
+    const bl=_bordoNorm(x.bl)||'(sem BL)';
+    m.set(bl,(m.get(bl)||0)+1);
+  });
+  return [...m.entries()].sort((a,b)=>b[1]-a[1]);
+}
+
+// Uma leitura do porão. Devolve {erro} ou {msg, aviso}.
+async function bordoLeituraPorao(coil, viaCamera){
+  if(!_bordoNavio) return {erro:'Escolha o navio antes de mapear.'};
+  if(!_bordoPorao) return {erro:'Informe o porão que está sendo mapeado.'};
+  if(!_bordoPilha) return {erro:'Informe a pilha.'};
+  const b=bordoAchaBobina(coil);
+  if(!b) return {erro:'A bobina '+coil+' não está no banco deste navio.'};
+  const chave=_bordoNorm(_bordoNavio)+'|'+_bordoNorm(b.coil);
+  const atual=bordoMapa.find(m=>m.chave===chave);
+  if(atual && _bordoNorm(atual.porao)===_bordoNorm(_bordoPorao) && _bordoNorm(atual.pilha)===_bordoNorm(_bordoPilha))
+    return {erro:'A bobina '+b.coil+' já está nesta pilha.'};
+  const bls=_bordoBLsDaPilha(_bordoPorao,_bordoPilha);
+  const blBob=_bordoNorm(b.bl)||'(sem BL)';
+  const outro=bls.find(([bl])=>bl!==blBob);
+  // de onde ela veio, ANTES de sobrescrever o registro
+  const de = atual ? {porao:atual.porao, pilha:atual.pilha} : null;
+  const reg={ chave, navio:_bordoNorm(_bordoNavio), coil:b.coil, bl:b.bl||'',
+    porao:_bordoPorao, pilha:_bordoPilha, data:dataOperacional(), periodo:getPeriodoAtual(),
+    obs:'', created_at:new Date().toISOString(), created_by:session?.nome||'' };
+  if(atual) Object.assign(atual, reg); else bordoMapa.push(reg);
+  _bordoSalvaLocal();
+  await _bordoEnvia('bordo_mapa','POST',reg);
+  _bordoRender();
+  const moveu=de?(' (movida do porão '+de.porao+' · pilha '+de.pilha+')'):'';
+  if(outro) return {msg:'BL '+blBob+' — registrada'+moveu,
+    aviso:'⚠ PILHA COM MAIS DE UM BL: esta pilha já tem bobina do BL '+outro[0]+
+          ' e a que você leu é do BL '+blBob+'. Confira a separação antes de continuar.'};
+  return {msg:'BL '+blBob+' · porão '+_bordoPorao+' · pilha '+_bordoPilha+moveu};
+}
+
+async function bordoDigitouPorao(){
+  const inp=document.getElementById('bordo-porao-coil'); if(!inp) return;
+  const v=inp.value.trim(); if(!v) return;
+  const exata=bordoAchaBobina(v);
+  let coil=exata?exata.coil:null;
+  if(!coil){
+    const sug=bordoSugestoes(v,9);
+    if(sug.length===1) coil=sug[0].coil;
+    else if(sug.length>1){
+      showToast('⚠ '+sug.length+' bobinas terminam em '+v+' — escolha na lista abaixo.','#f59e0b','#000');
+      _bordoSug=sug; _bordoRender(); return;
+    }
+  }
+  if(!coil){ showToast('⚠ Bobina '+v+' não está no banco deste navio.','#e05c1a','#fff'); return; }
+  const r=await bordoLeituraPorao(coil,false);
+  _bordoSug=null;
+  if(r.erro){ showToast('⚠ '+r.erro,'#e05c1a','#fff'); return; }
+  inp.value=''; inp.focus();
+  if(r.aviso) { showToast(r.aviso,'#f59e0b','#000'); alert(r.aviso); }
+  else showToast('✓ '+coil+' — '+r.msg,'#22c55e','#000');
+}
+let _bordoSug=null;
+function bordoEscolheSug(coil){ const i=document.getElementById('bordo-porao-coil'); if(i) i.value=coil; _bordoSug=null; bordoDigitouPorao(); }
+
+async function bordoRemoverDoMapa(chave){
+  const m=bordoMapa.find(x=>x.chave===chave); if(!m) return;
+  if(!confirm('Tirar a bobina '+m.coil+' do mapa (porão '+m.porao+' · pilha '+m.pilha+')?')) return;
+  bordoMapa=bordoMapa.filter(x=>x.chave!==chave); _bordoSalvaLocal();
+  await _bordoEnvia('bordo_mapa','DELETE',null,'chave=eq.'+encodeURIComponent(chave));
+  _bordoRender();
+  showToast('Bobina tirada do mapa.','#f59e0b','#000');
+}
+
+function _bordoHtmlPorao(){
+  if(!_bordoNavio) return '<div class="rpt-section"><div class="empty-state"><span class="empty-icon">⚓</span>Escolha o navio do serviço para mapear os porões.</div></div>';
+  const poroes=[...new Set(_bordoMapaDoNavio().map(m=>_bordoNorm(m.porao)).filter(Boolean))].sort(_ordemNatural);
+  const pilhas=[...new Set(_bordoMapaDoNavio().filter(m=>_bordoNorm(m.porao)===_bordoNorm(_bordoPorao))
+                   .map(m=>_bordoNorm(m.pilha)).filter(Boolean))].sort(_ordemNatural);
+  const itens=(_bordoPorao&&_bordoPilha)?_bordoItensDaPilha(_bordoPorao,_bordoPilha):[];
+  const bls=(_bordoPorao&&_bordoPilha)?_bordoBLsDaPilha(_bordoPorao,_bordoPilha):[];
+  const misto=bls.length>1;
+  const sugHtml=_bordoSug?`<div style="margin-top:.6rem;display:flex;gap:.4rem;flex-wrap:wrap;">
+      ${_bordoSug.map(s=>`<button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="bordoEscolheSug('${_esc(s.coil)}')">${_esc(s.coil)} · ${_esc(s.bl)||'sem BL'}</button>`).join('')}
+      <button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="_bordoSug=null;_bordoRender()">✕ fechar</button>
+    </div>`:'';
+
+  // resumo das pilhas do porão
+  const porPilha=new Map();
+  _bordoMapaDoNavio().filter(m=>!_bordoPorao||_bordoNorm(m.porao)===_bordoNorm(_bordoPorao)).forEach(m=>{
+    const k=_bordoNorm(m.porao)+' · '+_bordoNorm(m.pilha);
+    const e=porPilha.get(k)||{porao:m.porao,pilha:m.pilha,total:0,bls:new Map()};
+    e.total++; const bl=_bordoNorm(m.bl)||'(sem BL)';
+    e.bls.set(bl,(e.bls.get(bl)||0)+1);
+    porPilha.set(k,e);
+  });
+  const linhasPilhas=[...porPilha.values()].sort((a,b)=>_ordemNatural(a.porao+a.pilha,b.porao+b.pilha)).map((e,i)=>{
+    const lista=[...e.bls.entries()].sort((x,y)=>y[1]-x[1]);
+    const mistura=lista.length>1;
+    return `<tr style="${i%2===0?'background:var(--surface2)':''}">
+      <td style="${_bdTd}font-weight:700;">${_esc(e.porao)}</td>
+      <td style="${_bdTd}font-weight:700;">${_esc(e.pilha)}</td>
+      <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;">${e.total}</td>
+      <td style="${_bdTd}">${lista.map(([bl,q])=>`<span style="display:inline-block;background:${mistura?'rgba(240,165,0,.12)':'rgba(56,189,248,.12)'};border:1px solid ${mistura?'rgba(240,165,0,.4)':'rgba(56,189,248,.3)'};border-radius:4px;padding:1px 6px;margin:1px 2px;font-size:11px;">${_esc(bl)} <b>${q}</b></span>`).join('')}
+        ${mistura?'<span style="color:var(--accent);font-size:11px;font-weight:700;margin-left:.3rem;">⚠ misturada</span>':''}</td>
+      <td style="${_bdTd}"><button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="bordoSetPorao('${_esc(e.porao)}');bordoSetPilha('${_esc(e.pilha)}')">abrir</button></td>
+    </tr>`;
+  }).join('');
+
+  return `
+  <div class="rpt-section">
+    <div class="rpt-section-title">⚓ MAPEAR PILHA NO PORÃO</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.75rem;margin-bottom:1rem;">
+      <div><label style="${_bdTh}display:block;margin-bottom:4px;">Porão *</label>
+        <input list="bordo-poroes" value="${_esc(_bordoPorao)}" onchange="bordoSetPorao(this.value)" placeholder="ex: 1, 2, 3…" style="${_bdS}font-family:'JetBrains Mono',monospace;">
+        <datalist id="bordo-poroes">${poroes.map(p=>`<option value="${_esc(p)}">`).join('')}</datalist></div>
+      <div><label style="${_bdTh}display:block;margin-bottom:4px;">Pilha *</label>
+        <input list="bordo-pilhas" value="${_esc(_bordoPilha)}" onchange="bordoSetPilha(this.value)" placeholder="ex: A, B, 1…" style="${_bdS}font-family:'JetBrains Mono',monospace;">
+        <datalist id="bordo-pilhas">${pilhas.map(p=>`<option value="${_esc(p)}">`).join('')}</datalist></div>
+      <div style="grid-column:span 2;"><label style="${_bdTh}display:block;margin-bottom:4px;">Bobina (digite o final ou leia a etiqueta)</label>
+        <div style="display:flex;gap:.5rem;">
+          <input type="text" id="bordo-porao-coil" placeholder="ex: A2167" onkeydown="if(event.key==='Enter'){event.preventDefault();bordoDigitouPorao();}" style="${_bdS}font-family:'JetBrains Mono',monospace;text-transform:uppercase;">
+          <button class="btn btn-primary" style="white-space:nowrap;" onclick="bordoDigitouPorao()">✓ LER</button>
+          <button class="btn btn-info" style="white-space:nowrap;" onclick="abrirCamBobina('d','bordo-porao')" title="Ler a etiqueta pela câmera">📷</button>
+        </div>${sugHtml}</div>
+    </div>
+    ${(_bordoPorao&&_bordoPilha)?`
+      <div style="background:${misto?'rgba(240,165,0,.10)':'var(--surface2)'};border:1px solid ${misto?'rgba(240,165,0,.45)':'var(--border)'};border-radius:10px;padding:.9rem 1rem;">
+        <div style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-bottom:.5rem;">
+          <span style="font-size:13px;font-weight:700;">PORÃO ${_esc(_bordoPorao)} · PILHA ${_esc(_bordoPilha)}</span>
+          <span style="font-size:12px;color:var(--muted);">${itens.length} bobina(s)</span>
+          ${bls.map(([bl,q])=>`<span style="font-size:11px;font-family:'JetBrains Mono',monospace;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:1px 6px;">${_esc(bl)} <b>${q}</b></span>`).join('')}
+          ${misto?`<span style="color:var(--accent);font-weight:700;font-size:12px;">⚠ ESTA PILHA TEM ${bls.length} BLs</span>`:''}
+        </div>
+        ${itens.length?`<div style="display:flex;flex-wrap:wrap;gap:.3rem;max-height:260px;overflow:auto;">
+          ${itens.map(m=>`<span style="display:inline-flex;align-items:center;gap:.3rem;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:.2rem .5rem;font-size:12px;font-family:'JetBrains Mono',monospace;">
+            ${_esc(m.coil)} <span style="color:#38bdf8;">${_esc(m.bl)||'sem BL'}</span>
+            <button class="btn btn-danger btn-sm" style="font-size:10px;padding:0 .35rem;" onclick="bordoRemoverDoMapa('${_esc(m.chave)}')">✕</button></span>`).join('')}
+        </div>`:'<div style="font-size:12px;color:var(--muted);">Nenhuma bobina nesta pilha ainda.</div>'}
+      </div>`:'<div style="font-size:12px;color:var(--muted);">Informe porão e pilha para começar a leitura.</div>'}
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">📋 PILHAS ${_bordoPorao?('DO PORÃO '+_esc(_bordoPorao)):'MAPEADAS'}</div>
+    ${porPilha.size?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:700px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_bdTh}">PORÃO</th><th style="${_bdTh}">PILHA</th><th style="${_bdTh}text-align:right;">BOBINAS</th>
+        <th style="${_bdTh}">BL(s)</th><th style="${_bdTh}"></th></tr></thead>
+      <tbody>${linhasPilhas}</tbody></table></div>`
+      :'<div style="font-size:12px;color:var(--muted);">Nada mapeado ainda neste navio.</div>'}
+  </div>`;
+}
+// ── ABA: PLATAFORMA (o que sai do navio por caminhão) ─────────
+// Um caminhão = placa + dia. A regra do serviço é NÃO misturar BL no mesmo
+// caminhão: quando a bobina lida é de outro BL, a tela avisa em vermelho e só
+// registra se o conferente confirmar — e aí o caminhão fica marcado como misturado.
+let _bordoPlaca='', _bordoMotorista='';
+function bordoSetPlaca(v){ _bordoPlaca=_bordoNorm(v).replace(/[^A-Z0-9-]/g,''); _bordoRender(); }
+function bordoSetMotorista(v){ _bordoMotorista=String(v||'').trim(); }
+
+function _bordoCaminhao(placa, data){
+  const n=_bordoNorm(_bordoNavio), p=_bordoNorm(placa), d=data||dataOperacional();
+  return bordoPlat.filter(x=>(!n||_bordoNorm(x.navio)===n) && _bordoNorm(x.placa)===p && x.data===d);
+}
+function _bordoBLsDoCaminhao(placa, data){
+  const m=new Map();
+  _bordoCaminhao(placa,data).forEach(x=>{ const bl=_bordoNorm(x.bl)||'(sem BL)'; m.set(bl,(m.get(bl)||0)+1); });
+  return [...m.entries()].sort((a,b)=>b[1]-a[1]);
+}
+
+async function bordoLeituraPlataforma(coil, viaCamera){
+  if(!_bordoNavio) return {erro:'Escolha o navio antes.'};
+  if(!_bordoPlaca) return {erro:'Informe a placa do caminhão.'};
+  if(!/^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/.test(_bordoPlaca)) return {erro:'Placa inválida. Use AAA-1234 ou AAA-1A34.'};
+  const b=bordoAchaBobina(coil);
+  if(!b) return {erro:'A bobina '+coil+' não está no banco deste navio.'};
+  const jaSaiu=bordoSaiu(b.coil);
+  if(jaSaiu) return {erro:'A bobina '+b.coil+' já saiu em '+(jaSaiu.data||'')+' pelo caminhão '+jaSaiu.placa+'.'};
+  const blBob=_bordoNorm(b.bl)||'(sem BL)';
+  const bls=_bordoBLsDoCaminhao(_bordoPlaca);
+  const outro=bls.find(([bl])=>bl!==blBob);
+  let misturado=false;
+  if(outro){
+    const texto='⚠ BL DIFERENTE NO MESMO CAMINHÃO\n\nO caminhão '+_bordoPlaca+' já está carregando o BL '
+      +outro[0]+' ('+outro[1]+' bobina(s)) e a bobina '+b.coil+' é do BL '+blBob+'.\n\n'
+      +'Registrar assim mesmo? O caminhão fica marcado como MISTURADO.';
+    if(!confirm(texto)) return {erro:'Leitura cancelada — BL diferente do caminhão.'};
+    misturado=true;
+  }
+  const pos=bordoPosicao(b.coil);
+  const reg={ id:crypto.randomUUID(), navio:_bordoNorm(_bordoNavio), placa:_bordoPlaca,
+    motorista:_bordoMotorista||'', coil:b.coil, bl:b.bl||'', armazem:b.armazem||'',
+    porao:pos?pos.porao:'', pilha:pos?pos.pilha:'',
+    data:dataOperacional(), periodo:getPeriodoAtual(), misturado,
+    obs:'', created_at:new Date().toISOString(), created_by:session?.nome||'' };
+  bordoPlat.push(reg); _bordoSalvaLocal();
+  await _bordoEnvia('bordo_plataforma','POST',reg);
+  _bordoRender();
+  const qtd=_bordoCaminhao(_bordoPlaca).length;
+  const destino=b.armazem?(' · destino '+b.armazem):'';
+  if(misturado) return {msg:'registrada (caminhão misturado) — '+qtd+' no caminhão'+destino,
+    aviso:'⚠ Caminhão '+_bordoPlaca+' saiu MISTURADO: BL '+outro[0]+' + BL '+blBob+'.'};
+  return {msg:'BL '+blBob+destino+' · '+qtd+' bobina(s) no caminhão '+_bordoPlaca};
+}
+
+async function bordoDigitouPlataforma(){
+  const inp=document.getElementById('bordo-plat-coil'); if(!inp) return;
+  const v=inp.value.trim(); if(!v) return;
+  const exata=bordoAchaBobina(v);
+  let coil=exata?exata.coil:null;
+  if(!coil){
+    const sug=bordoSugestoes(v,9);
+    if(sug.length===1) coil=sug[0].coil;
+    else if(sug.length>1){ _bordoSug=sug; _bordoRender();
+      showToast('⚠ '+sug.length+' bobinas terminam em '+v+' — escolha abaixo.','#f59e0b','#000'); return; }
+  }
+  if(!coil){ showToast('⚠ Bobina '+v+' não está no banco deste navio.','#e05c1a','#fff'); return; }
+  const r=await bordoLeituraPlataforma(coil,false);
+  _bordoSug=null;
+  if(r.erro){ showToast('⚠ '+r.erro,'#e05c1a','#fff'); return; }
+  inp.value=''; inp.focus();
+  showToast((r.aviso?'⚠ ':'✓ ')+coil+' — '+r.msg, r.aviso?'#f59e0b':'#22c55e','#000');
+}
+function bordoEscolheSugPlat(coil){ const i=document.getElementById('bordo-plat-coil'); if(i) i.value=coil; _bordoSug=null; bordoDigitouPlataforma(); }
+
+async function bordoRemoverSaida(id){
+  const r=bordoPlat.find(x=>x.id===id); if(!r) return;
+  if(!confirm('Tirar a bobina '+r.coil+' do caminhão '+r.placa+'?')) return;
+  bordoPlat=bordoPlat.filter(x=>x.id!==id); _bordoSalvaLocal();
+  await _bordoEnvia('bordo_plataforma','DELETE',null,'id=eq.'+encodeURIComponent(id));
+  _bordoRender();
+  showToast('Bobina retirada do caminhão.','#f59e0b','#000');
+}
+function bordoEncerrarCaminhao(){
+  const qtd=_bordoCaminhao(_bordoPlaca).length;
+  if(!qtd){ showToast('Nenhuma bobina neste caminhão.','#f59e0b','#000'); return; }
+  const bls=_bordoBLsDoCaminhao(_bordoPlaca).map(([bl,q])=>bl+' ('+q+')').join(', ');
+  showToast('✓ Caminhão '+_bordoPlaca+' encerrado — '+qtd+' bobina(s): '+bls,'#22c55e','#000');
+  registrarAudit('bordo','Caminhão '+_bordoPlaca+' encerrado — '+qtd+' bobina(s): '+bls,
+                 {placa:_bordoPlaca, navio:_bordoNavio, qtd});
+  _bordoPlaca=''; _bordoMotorista='';
+  _bordoRender();
+}
+
+function _bordoHtmlPlataforma(){
+  if(!_bordoNavio) return '<div class="rpt-section"><div class="empty-state"><span class="empty-icon">🚛</span>Escolha o navio do serviço.</div></div>';
+  const hoje=dataOperacional();
+  const doDia=bordoPlat.filter(p=>_bordoNorm(p.navio)===_bordoNorm(_bordoNavio) && p.data===hoje);
+  const caminhoes=new Map();
+  doDia.forEach(p=>{
+    const e=caminhoes.get(_bordoNorm(p.placa))||{placa:p.placa,motorista:p.motorista,qtd:0,bls:new Map(),ultimo:''};
+    e.qtd++; const bl=_bordoNorm(p.bl)||'(sem BL)'; e.bls.set(bl,(e.bls.get(bl)||0)+1);
+    if(String(p.created_at||'')>e.ultimo) e.ultimo=String(p.created_at||'');
+    if(p.motorista) e.motorista=p.motorista;
+    caminhoes.set(_bordoNorm(p.placa),e);
+  });
+  const atual=_bordoPlaca?_bordoCaminhao(_bordoPlaca):[];
+  const blsAtual=_bordoPlaca?_bordoBLsDoCaminhao(_bordoPlaca):[];
+  const mistoAtual=blsAtual.length>1;
+  const sugHtml=_bordoSug?`<div style="margin-top:.6rem;display:flex;gap:.4rem;flex-wrap:wrap;">
+      ${_bordoSug.map(s=>`<button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="bordoEscolheSugPlat('${_esc(s.coil)}')">${_esc(s.coil)} · ${_esc(s.bl)||'sem BL'}</button>`).join('')}
+      <button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="_bordoSug=null;_bordoRender()">✕ fechar</button></div>`:'';
+  return `
+  <div class="rpt-section">
+    <div class="rpt-section-title">🚛 CARREGAMENTO NA PLATAFORMA</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:1rem;">Um caminhão leva bobinas de <b>um BL só</b>. Se aparecer outro BL, o sistema avisa e só registra com a sua confirmação.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.75rem;margin-bottom:1rem;">
+      <div><label style="${_bdTh}display:block;margin-bottom:4px;">Placa *</label>
+        <input type="text" value="${_esc(_bordoPlaca)}" maxlength="8" onchange="bordoSetPlaca(this.value)"
+          oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'').replace(/^([A-Z]{3})([0-9].*)$/,'$1-$2')"
+          placeholder="AAA-1234" style="${_bdS}font-family:'JetBrains Mono',monospace;letter-spacing:1px;"></div>
+      <div><label style="${_bdTh}display:block;margin-bottom:4px;">Motorista</label>
+        <input type="text" value="${_esc(_bordoMotorista)}" oninput="bordoSetMotorista(this.value)" placeholder="Nome" style="${_bdS}"></div>
+      <div style="grid-column:span 2;"><label style="${_bdTh}display:block;margin-bottom:4px;">Bobina (digite o final ou leia a etiqueta)</label>
+        <div style="display:flex;gap:.5rem;">
+          <input type="text" id="bordo-plat-coil" placeholder="ex: A2167" onkeydown="if(event.key==='Enter'){event.preventDefault();bordoDigitouPlataforma();}" style="${_bdS}font-family:'JetBrains Mono',monospace;text-transform:uppercase;">
+          <button class="btn btn-primary" style="white-space:nowrap;" onclick="bordoDigitouPlataforma()">✓ LER</button>
+          <button class="btn btn-info" style="white-space:nowrap;" onclick="abrirCamBobina('e','bordo-plataforma')" title="Ler a etiqueta pela câmera">📷</button>
+        </div>${sugHtml}</div>
+    </div>
+    ${_bordoPlaca?`<div style="background:${mistoAtual?'rgba(239,68,68,.10)':'var(--surface2)'};border:1px solid ${mistoAtual?'rgba(239,68,68,.45)':'var(--border)'};border-radius:10px;padding:.9rem 1rem;">
+      <div style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-bottom:.5rem;">
+        <span style="font-size:14px;font-weight:700;font-family:'JetBrains Mono',monospace;">${_esc(_bordoPlaca)}</span>
+        <span style="font-size:12px;color:var(--muted);">${atual.length} bobina(s)</span>
+        ${blsAtual.map(([bl,q])=>`<span style="font-size:11px;font-family:'JetBrains Mono',monospace;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:1px 6px;">${_esc(bl)} <b>${q}</b></span>`).join('')}
+        ${(()=>{ const a=[...new Set(atual.map(x=>_bordoNorm(x.armazem)).filter(Boolean))];
+          return a.length?`<span style="font-size:11px;color:var(--accent);font-family:'JetBrains Mono',monospace;">destino: ${_esc(a.join(' + '))}</span>`:''; })()}
+        ${mistoAtual?'<span style="color:var(--danger);font-weight:700;font-size:12px;">⚠ CAMINHÃO COM MAIS DE UM BL</span>':''}
+        <button class="btn btn-primary btn-sm" style="margin-left:auto;" onclick="bordoEncerrarCaminhao()">✓ ENCERRAR CAMINHÃO</button>
+      </div>
+      ${atual.length?`<div style="display:flex;flex-wrap:wrap;gap:.3rem;max-height:240px;overflow:auto;">
+        ${atual.slice().reverse().map(p=>`<span style="display:inline-flex;align-items:center;gap:.3rem;background:var(--bg);border:1px solid ${p.misturado?'rgba(239,68,68,.5)':'var(--border)'};border-radius:6px;padding:.2rem .5rem;font-size:12px;font-family:'JetBrains Mono',monospace;">
+          ${_esc(p.coil)} <span style="color:#38bdf8;">${_esc(p.bl)||'sem BL'}</span>${p.armazem?`<span style="color:var(--accent);">${_esc(p.armazem)}</span>`:''}${p.porao?`<span style="color:var(--muted);">p${_esc(p.porao)}/${_esc(p.pilha)}</span>`:''}
+          <button class="btn btn-danger btn-sm" style="font-size:10px;padding:0 .35rem;" onclick="bordoRemoverSaida('${_esc(p.id)}')">✕</button></span>`).join('')}
+      </div>`:'<div style="font-size:12px;color:var(--muted);">Nenhuma bobina neste caminhão ainda.</div>'}
+    </div>`:'<div style="font-size:12px;color:var(--muted);">Informe a placa para começar.</div>'}
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">📋 CAMINHÕES DE HOJE (${caminhoes.size})</div>
+    ${caminhoes.size?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:700px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_bdTh}">PLACA</th><th style="${_bdTh}">MOTORISTA</th><th style="${_bdTh}text-align:right;">BOBINAS</th>
+        <th style="${_bdTh}">BL(s)</th><th style="${_bdTh}"></th></tr></thead>
+      <tbody>${[...caminhoes.values()].sort((a,b)=>String(b.ultimo).localeCompare(String(a.ultimo))).map((c,i)=>{
+        const lista=[...c.bls.entries()].sort((x,y)=>y[1]-x[1]); const misto=lista.length>1;
+        return `<tr style="${i%2===0?'background:var(--surface2)':''}">
+          <td style="${_bdTd}font-weight:700;font-family:'JetBrains Mono',monospace;">${_esc(c.placa)}</td>
+          <td style="${_bdTd}">${_esc(c.motorista)||'—'}</td>
+          <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;">${c.qtd}</td>
+          <td style="${_bdTd}">${lista.map(([bl,q])=>`<span style="display:inline-block;background:${misto?'rgba(239,68,68,.12)':'rgba(56,189,248,.12)'};border:1px solid ${misto?'rgba(239,68,68,.4)':'rgba(56,189,248,.3)'};border-radius:4px;padding:1px 6px;margin:1px 2px;font-size:11px;">${_esc(bl)} <b>${q}</b></span>`).join('')}
+            ${misto?'<span style="color:var(--danger);font-size:11px;font-weight:700;margin-left:.3rem;">⚠ misturado</span>':''}</td>
+          <td style="${_bdTd}"><button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="bordoSetPlaca('${_esc(c.placa)}')">abrir</button></td>
+        </tr>`;}).join('')}</tbody></table></div>`
+      :'<div style="font-size:12px;color:var(--muted);">Nenhum caminhão carregado hoje.</div>'}
+  </div>`;
+}
+
+// ── ABA: RESUMO ───────────────────────────────────────────────
+function _bordoHtmlResumo(){
+  if(!_bordoNavio) return '<div class="rpt-section"><div class="empty-state"><span class="empty-icon">📊</span>Escolha o navio do serviço.</div></div>';
+  const n=_bordoNorm(_bordoNavio);
+  const bobs=bordoBobinasDoNavio(n);
+  const mapa=bordoMapa.filter(m=>_bordoNorm(m.navio)===n);
+  const saidas=bordoPlat.filter(p=>_bordoNorm(p.navio)===n);
+  const porBL=new Map();
+  bobs.forEach(b=>{ const bl=_bordoNorm(b.bl)||'(sem BL)';
+    const e=porBL.get(bl)||{bl,total:0,mapeadas:0,saiu:0,pilhas:new Set(),peso:0,armazens:new Set()};
+    e.total++; e.peso+=parseFloat(b.pesob)||0;
+    if(_bordoNorm(b.armazem)) e.armazens.add(_bordoNorm(b.armazem));
+    porBL.set(bl,e); });
+  mapa.forEach(m=>{ const bl=_bordoNorm(m.bl)||'(sem BL)'; const e=porBL.get(bl);
+    if(e){ e.mapeadas++; e.pilhas.add(_bordoNorm(m.porao)+'/'+_bordoNorm(m.pilha)); } });
+  saidas.forEach(p=>{ const bl=_bordoNorm(p.bl)||'(sem BL)'; const e=porBL.get(bl); if(e) e.saiu++; });
+  const linhas=[...porBL.values()].sort((a,b)=>_ordemNatural(a.bl,b.bl));
+  // pilhas com mais de um BL
+  const porPilha=new Map();
+  mapa.forEach(m=>{ const k=_bordoNorm(m.porao)+' · '+_bordoNorm(m.pilha);
+    const e=porPilha.get(k)||{k,bls:new Set(),qtd:0}; e.qtd++; e.bls.add(_bordoNorm(m.bl)||'(sem BL)'); porPilha.set(k,e); });
+  const misturadas=[...porPilha.values()].filter(e=>e.bls.size>1);
+  const camMist=new Map();
+  saidas.forEach(p=>{ const k=p.data+'|'+_bordoNorm(p.placa);
+    const e=camMist.get(k)||{placa:p.placa,data:p.data,bls:new Set(),qtd:0}; e.qtd++; e.bls.add(_bordoNorm(p.bl)||'(sem BL)'); camMist.set(k,e); });
+  const camios=[...camMist.values()].filter(e=>e.bls.size>1);
+  return `
+  <div class="rpt-section">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem;">
+      <div class="rpt-section-title" style="margin:0;">📊 RESUMO POR BL — ${_esc(_bordoNavio)}</div>
+      <button class="btn btn-primary btn-sm" onclick="bordoExportar()">↓ EXPORTAR EXCEL</button>
+    </div>
+    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:800px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_bdTh}">BL</th><th style="${_bdTh}">ARMAZÉM</th><th style="${_bdTh}text-align:right;">BOBINAS</th>
+        <th style="${_bdTh}text-align:right;">PESO (kg)</th><th style="${_bdTh}text-align:right;">MAPEADAS</th>
+        <th style="${_bdTh}text-align:right;">A MAPEAR</th><th style="${_bdTh}">PILHAS</th>
+        <th style="${_bdTh}text-align:right;">SAÍRAM</th></tr></thead>
+      <tbody>${linhas.map((e,i)=>`<tr style="${i%2===0?'background:var(--surface2)':''}">
+        <td style="${_bdTd}font-weight:700;color:#38bdf8;">${_esc(e.bl)}</td>
+        <td style="${_bdTd}color:var(--accent);font-weight:700;">${_esc([...e.armazens].sort(_ordemNatural).join(' + '))||'—'}</td>
+        <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;">${e.total}</td>
+        <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;">${Math.round(e.peso).toLocaleString('pt-BR')}</td>
+        <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;color:var(--success);">${e.mapeadas}</td>
+        <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;color:${e.total-e.mapeadas>0?'var(--accent)':'var(--muted)'};">${Math.max(0,e.total-e.mapeadas)}</td>
+        <td style="${_bdTd}font-size:11px;font-family:'JetBrains Mono',monospace;">${[...e.pilhas].sort(_ordemNatural).join('  ')||'—'}</td>
+        <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;color:var(--exp);">${e.saiu}</td>
+      </tr>`).join('')}</tbody></table></div>
+  </div>
+  <div class="rpt-section">
+    <div class="rpt-section-title">⚠ PONTOS DE ATENÇÃO</div>
+    <div style="font-size:13px;line-height:1.9;">
+      ${misturadas.length?`<div><b style="color:var(--accent);">${misturadas.length} pilha(s) com mais de um BL:</b>
+        ${misturadas.map(e=>`<span style="font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:1px 6px;margin:0 2px;">${_esc(e.k)} (${[...e.bls].join(' + ')})</span>`).join('')}</div>`
+        :'<div style="color:var(--success);">✓ Nenhuma pilha com BL misturado.</div>'}
+      ${camios.length?`<div style="margin-top:.4rem;"><b style="color:var(--danger);">${camios.length} caminhão(ões) com mais de um BL:</b>
+        ${camios.map(c=>`<span style="font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:1px 6px;margin:0 2px;">${_esc(c.placa)} ${c.data?('· '+c.data.split('-').reverse().join('/')):''} (${[...c.bls].join(' + ')})</span>`).join('')}</div>`
+        :'<div style="color:var(--success);">✓ Nenhum caminhão saiu com BL misturado.</div>'}
+    </div>
+  </div>`;
+}
+
+function bordoExportar(){
+  const n=_bordoNorm(_bordoNavio);
+  if(!n){ showToast('Escolha o navio.','#f59e0b','#000'); return; }
+  const bobs=bordoBobinasDoNavio(n), mapa=bordoMapa.filter(m=>_bordoNorm(m.navio)===n),
+        saidas=bordoPlat.filter(p=>_bordoNorm(p.navio)===n);
+  const posDe=c=>mapa.find(m=>_bordoNorm(m.coil)===_bordoNorm(c));
+  const saiDe=c=>saidas.find(p=>_bordoNorm(p.coil)===_bordoNorm(c));
+  const abaBob=[['COIL','BL','CLIENTE','ARMAZÉM','PRODUTO','PESO (kg)','PORÃO','PILHA','PLACA DE SAÍDA','DATA DA SAÍDA']];
+  bobs.forEach(b=>{ const p=posDe(b.coil), s=saiDe(b.coil);
+    abaBob.push([b.coil,b.bl||'',b.cliente||'',b.armazem||'',b.produto||'',Math.round(parseFloat(b.pesob)||0),
+                 p?p.porao:'',p?p.pilha:'',s?s.placa:'',s?s.data:'']); });
+  const abaPilhas=[['PORÃO','PILHA','BOBINAS','BL(s)','ARMAZÉM']];
+  const grupos=new Map();
+  mapa.forEach(m=>{ const k=_bordoNorm(m.porao)+'|'+_bordoNorm(m.pilha);
+    const e=grupos.get(k)||{porao:m.porao,pilha:m.pilha,qtd:0,bls:new Set(),arms:new Set()};
+    e.qtd++; e.bls.add(_bordoNorm(m.bl)||'(sem BL)');
+    const bb=bordoAchaBobina(m.coil); if(bb && _bordoNorm(bb.armazem)) e.arms.add(_bordoNorm(bb.armazem));
+    grupos.set(k,e); });
+  [...grupos.values()].sort((a,b)=>_ordemNatural(a.porao+a.pilha,b.porao+b.pilha))
+    .forEach(e=>abaPilhas.push([e.porao,e.pilha,e.qtd,[...e.bls].join(' + '),[...e.arms].join(' + ')]));
+  const abaCam=[['DATA','PLACA','MOTORISTA','BOBINAS','BL(s)','ARMAZÉM','MISTURADO']];
+  const cam=new Map();
+  saidas.forEach(p=>{ const k=p.data+'|'+_bordoNorm(p.placa);
+    const e=cam.get(k)||{data:p.data,placa:p.placa,motorista:p.motorista||'',qtd:0,bls:new Set(),arms:new Set()};
+    e.qtd++; e.bls.add(_bordoNorm(p.bl)||'(sem BL)');
+    if(_bordoNorm(p.armazem)) e.arms.add(_bordoNorm(p.armazem));
+    if(p.motorista) e.motorista=p.motorista; cam.set(k,e); });
+  [...cam.values()].sort((a,b)=>String(a.data).localeCompare(String(b.data)))
+    .forEach(e=>abaCam.push([e.data,e.placa,e.motorista,e.qtd,[...e.bls].join(' + '),[...e.arms].join(' + '),e.bls.size>1?'SIM':'']));
+  _xlsxStyled({ filename:'4SIDES_Bordo_'+n.replace(/[^A-Z0-9]+/g,'_')+'_'+hojeLocal()+'.xlsx',
+    sheets:[ {name:'Bobinas', title:'⚓ CONTROLE A BORDO — '+n, aoa:abaBob, numFmts:{4:'#,##0'}},
+             {name:'Pilhas',  title:'⚓ PILHAS POR PORÃO — '+n, aoa:abaPilhas},
+             {name:'Caminhoes', title:'🚛 CAMINHÕES — '+n, aoa:abaCam} ]});
+  showToast('✓ Excel exportado.','#22c55e','#000');
+}
+
+// ── ABA: BANCO DE BOBINAS ─────────────────────────────────────
+let _bordoFiltro={bl:'', armazem:'', busca:''};
+function bordoSetFiltro(campo, valor){ _bordoFiltro[campo]=valor; _bordoRender(); }
+
+function _bordoLinhasBanco(){
+  const bl=_bordoNorm(_bordoFiltro.bl), arm=_bordoNorm(_bordoFiltro.armazem), q=_bordoNorm(_bordoFiltro.busca);
+  return bordoBobinasDoNavio(_bordoNavio).filter(b=>{
+    if(bl && _bordoNorm(b.bl)!==bl) return false;
+    if(arm && _bordoNorm(b.armazem)!==arm) return false;
+    if(q && !_bordoNorm(b.coil).includes(q) && !_bordoNorm(b.cliente).includes(q)
+         && !_bordoNorm(b.produto).includes(q)) return false;
+    return true;
+  });
+}
+
+function _bordoHtmlBanco(){
+  const linhas=_bordoLinhasBanco();
+  const bls=[...new Set(bordoBobinasDoNavio(_bordoNavio).map(b=>_bordoNorm(b.bl)).filter(Boolean))].sort(_ordemNatural);
+  const arms=[...new Set(bordoBobinasDoNavio(_bordoNavio).map(b=>_bordoNorm(b.armazem)).filter(Boolean))].sort(_ordemNatural);
+  const corpo=linhas.slice(0,400).map((b,i)=>{
+    const pos=bordoPosicao(b.coil), saiu=bordoSaiu(b.coil);
+    return `<tr style="${i%2===0?'background:var(--surface2)':''}">
+      <td style="${_bdTd}font-weight:700;font-family:'JetBrains Mono',monospace;">${_esc(b.coil)}</td>
+      <td style="${_bdTd}font-weight:700;color:#38bdf8;">${_esc(b.bl)||'—'}</td>
+      <td style="${_bdTd}">${_esc(b.cliente)||'—'}</td>
+      <td style="${_bdTd}">${b.armazem?`<span style="color:var(--accent);font-weight:700;">${_esc(b.armazem)}</span>`:'<span style="color:var(--muted);">—</span>'}</td>
+      <td style="${_bdTd}">${_esc(b.produto)||'—'}</td>
+      <td style="${_bdTd}text-align:right;font-family:'JetBrains Mono',monospace;">${b.pesob?Number(b.pesob).toLocaleString('pt-BR'):'—'}</td>
+      <td style="${_bdTd}">${pos?`<span style="color:var(--success);">porão ${_esc(pos.porao)} · pilha ${_esc(pos.pilha)}</span>`:'<span style="color:var(--muted);">não mapeada</span>'}</td>
+      <td style="${_bdTd}">${saiu?`<span style="color:var(--exp);font-family:'JetBrains Mono',monospace;">${_esc(saiu.placa)}</span>`:'—'}</td>
+      <td style="${_bdTd}"><button class="btn btn-danger btn-sm" style="font-size:11px;" onclick="bordoExcluirBobina('${_esc(b.id)}')">✕</button></td>
+    </tr>`;
+  }).join('');
+  return `
+  <div class="rpt-section">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem;">
+      <div class="rpt-section-title" style="margin:0;">🗃 BANCO DE BOBINAS DO SERVIÇO</div>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+        <input type="file" id="bordo-xls" accept=".xlsx,.xls" style="display:none;" onchange="bordoImportarArquivo(this.files[0]);this.value='';">
+        <button class="btn btn-info btn-sm" onclick="document.getElementById('bordo-xls').click()">↑ IMPORTAR EXCEL</button>
+        <button class="btn btn-secondary btn-sm" onclick="bordoBaixarModelo()">↓ MODELO EXCEL</button>
+        <button class="btn btn-primary btn-sm" onclick="bordoNovaBobina()">+ NOVA BOBINA</button>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.75rem;margin-bottom:1rem;">
+      <div><label style="${_bdTh}display:block;margin-bottom:4px;">BL</label>
+        <select onchange="bordoSetFiltro('bl',this.value)" style="${_bdS}">
+          <option value="">Todos</option>
+          ${bls.map(b=>`<option value="${_esc(b)}"${b===_bordoNorm(_bordoFiltro.bl)?' selected':''}>${_esc(b)}</option>`).join('')}
+        </select></div>
+      <div><label style="${_bdTh}display:block;margin-bottom:4px;">Armazém de destino</label>
+        <select onchange="bordoSetFiltro('armazem',this.value)" style="${_bdS}">
+          <option value="">Todos</option>
+          ${arms.map(a=>`<option value="${_esc(a)}"${a===_bordoNorm(_bordoFiltro.armazem)?' selected':''}>${_esc(a)}</option>`).join('')}
+        </select></div>
+      <div><label style="${_bdTh}display:block;margin-bottom:4px;">Busca (coil, cliente, produto)</label>
+        <input type="text" value="${_esc(_bordoFiltro.busca)}" oninput="bordoSetFiltro('busca',this.value)" placeholder="Filtrar…" style="${_bdS}"></div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:.6rem;">
+      ${linhas.length.toLocaleString('pt-BR')} bobina(s)${linhas.length>400?' — mostrando as 400 primeiras':''}
+    </div>
+    ${linhas.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:900px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_bdTh}">COIL</th><th style="${_bdTh}">BL</th><th style="${_bdTh}">CLIENTE</th>
+        <th style="${_bdTh}">ARMAZÉM</th><th style="${_bdTh}">PRODUTO</th><th style="${_bdTh}text-align:right;">PESO (kg)</th>
+        <th style="${_bdTh}">POSIÇÃO NO PORÃO</th><th style="${_bdTh}">SAIU EM</th><th style="${_bdTh}"></th>
+      </tr></thead><tbody>${corpo}</tbody></table></div>`
+      :`<div class="empty-state"><span class="empty-icon">🗃</span>${bordoBobinas.length?'Nenhuma bobina com esses filtros.':'Importe a lista do navio (botão IMPORTAR EXCEL) ou cadastre uma bobina.'}</div>`}
+  </div>`;
+}
+
+function bordoBaixarModelo(){
+  const aoa=[['COIL','BL','NAVIO','CLIENTE','ARMAZEM','PRODUTO','PESO BRUTO','PESO LIQUIDO'],
+             ['EXEMPLO123','GSSWXXX00000A','NOME DO NAVIO','CLIENTE LTDA','PRATICO','BOBINA 1200*0.43','7175','7150']];
+  if(typeof _xlsxStyled==='function'){
+    _xlsxStyled({filename:'4SIDES_Bordo_Modelo.xlsx', sheets:[{name:'Bobinas', title:'⚓ CONTROLE A BORDO — MODELO', aoa}]});
+  }else{
+    const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa),'Bobinas');
+    XLSX.writeFile(wb,'4SIDES_Bordo_Modelo.xlsx');
+  }
+}
+
+// Importação no mesmo formato do banco da descarga: a planilha do navio costuma vir
+// com cabeçalho em qualquer linha das cinco primeiras, então ele é procurado.
+function bordoImportarArquivo(file){
+  if(!file) return;
+  if(!/\.(xlsx|xls)$/i.test(file.name)){ showToast('Use .xlsx ou .xls','#e05c1a','#fff'); return; }
+  const r=new FileReader();
+  r.onload=async e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array'});
+      const ws=wb.Sheets[wb.SheetNames[0]];
+      const raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false});
+      let hr=-1;
+      for(let i=0;i<Math.min(6,raw.length);i++){
+        const j=raw[i].join('|').toLowerCase();
+        if(j.includes('coil')||j.includes('bobina')){ hr=i; break; }
+      }
+      if(hr<0){ showToast('⚠ Não achei a linha de cabeçalho (precisa ter COIL ou BOBINA).','#e05c1a','#fff'); return; }
+      const cab=raw[hr].map(x=>String(x||'').trim().toLowerCase());
+      const col=(...nomes)=>{ for(const n of nomes){ const i=cab.findIndex(c=>c.includes(n)); if(i>=0) return i; } return -1; };
+      const iC=col('coil','bobina'), iB=col('bl'), iN=col('navio','vessel'),
+            iCl=col('cliente','client'), iP=col('produto','descri'),
+            iA=col('armaz','warehouse','destino'),
+            iPb=col('bruto','pesob','peso b','gross'), iPl=col('liquid','pesol','net');
+      if(iC<0){ showToast('⚠ A planilha precisa de uma coluna COIL.','#e05c1a','#fff'); return; }
+      const novas=[], vistos=new Set(bordoBobinas.map(b=>_bordoNorm(b.coil)+'|'+_bordoNorm(b.navio)));
+      for(const l of raw.slice(hr+1)){
+        const coil=String(l[iC]||'').trim(); if(!coil) continue;
+        const navio=(iN>=0?String(l[iN]||'').trim():'')||_bordoNavio||'';
+        const k=_bordoNorm(coil)+'|'+_bordoNorm(navio);
+        if(vistos.has(k)) continue;
+        vistos.add(k);
+        novas.push({ id:crypto.randomUUID(), coil,
+          bl:iB>=0?String(l[iB]||'').trim():'', navio,
+          cliente:iCl>=0?String(l[iCl]||'').trim():'',
+          produto:iP>=0?String(l[iP]||'').trim():'',
+          armazem:iA>=0?String(l[iA]||'').trim():'',
+          pesob:iPb>=0?(parseFloat(String(l[iPb]).replace(/\./g,'').replace(',','.'))||0):0,
+          pesol:iPl>=0?(parseFloat(String(l[iPl]).replace(/\./g,'').replace(',','.'))||0):0,
+          created_at:new Date().toISOString(), created_by:session?.nome||'' });
+      }
+      if(!novas.length){ showToast('Nenhuma bobina nova na planilha (as repetidas foram ignoradas).','#f59e0b','#000'); return; }
+      const navios=[...new Set(novas.map(b=>b.navio).filter(Boolean))];
+      const bls=[...new Set(novas.map(b=>_bordoNorm(b.bl)).filter(Boolean))];
+      if(!confirm(`Importar ${novas.length} bobina(s)?\n\nNavio(s): ${navios.join(', ')||'(sem navio)'}\nBL(s): ${bls.length}\n\nAs repetidas (mesmo coil e navio) foram ignoradas.`)) return;
+      showLoading('Importando '+novas.length+' bobina(s)…');
+      bordoBobinas.push(...novas);
+      _bordoSalvaLocal();
+      // sobe em blocos: planilha de navio passa de mil linhas
+      for(let i=0;i<novas.length;i+=200){
+        await _bordoEnvia('bordo_bobinas','POST',novas.slice(i,i+200));
+      }
+      hideLoading();
+      if(!_bordoNavio && navios.length===1) _bordoNavio=_bordoNorm(navios[0]);
+      _bordoSalvaLocal();
+      _bordoRender();
+      showToast(`✓ ${novas.length} bobina(s) importada(s).`,'#22c55e','#000');
+      registrarAudit('bordo', `Importou ${novas.length} bobina(s) — ${navios.join(', ')}`, {navios, bls:bls.length});
+    }catch(err){ hideLoading(); showToast('⚠ Erro ao ler a planilha: '+err.message,'#e05c1a','#fff'); }
+  };
+  r.readAsArrayBuffer(file);
+}
+
+async function bordoNovaBobina(){
+  const coil=prompt('Número da bobina (coil):'); if(coil===null) return;
+  if(!coil.trim()){ showToast('⚠ Informe o número.','#e05c1a','#fff'); return; }
+  const bl=prompt('BL desta bobina:','')||'';
+  const navio=prompt('Navio:', _bordoNavio||'')||'';
+  const cliente=prompt('Cliente:','')||'';
+  const armazem=prompt('Armazém de destino da carga:','')||'';
+  const peso=prompt('Peso bruto (kg):','')||'';
+  const reg={ id:crypto.randomUUID(), coil:coil.trim(), bl:bl.trim(), navio:navio.trim(),
+    cliente:cliente.trim(), armazem:armazem.trim().toUpperCase(), produto:'',
+    pesob:parseFloat(String(peso).replace(',','.'))||0, pesol:0,
+    created_at:new Date().toISOString(), created_by:session?.nome||'' };
+  bordoBobinas.push(reg); _bordoSalvaLocal();
+  await _bordoEnvia('bordo_bobinas','POST',reg);
+  if(!_bordoNavio && reg.navio) _bordoNavio=_bordoNorm(reg.navio);
+  _bordoRender();
+  showToast('✓ Bobina '+reg.coil+' cadastrada.','#22c55e','#000');
+}
+
+async function bordoExcluirBobina(id){
+  const b=bordoBobinas.find(x=>x.id===id); if(!b) return;
+  if(!confirm('Excluir a bobina '+b.coil+' do banco do serviço?\n\nO mapeamento e a saída dela, se houver, continuam registrados.')) return;
+  bordoBobinas=bordoBobinas.filter(x=>x.id!==id); _bordoSalvaLocal();
+  await _bordoEnvia('bordo_bobinas','DELETE',null,'id=eq.'+encodeURIComponent(id));
+  _bordoRender();
+  showToast('Bobina removida.','#f59e0b','#000');
+}
+
 // ══════════════════════════════════════════
 // HISTÓRICO DE ALTERAÇÕES — AUDITLOG
 // ══════════════════════════════════════════
@@ -21662,6 +22509,39 @@ o</label>
 <!-- ═══════════════════════════════════════════════════
      SCREEN: GRANEL
 ═══════════════════════════════════════════════════ -->
+<!-- ═══════════════════════════════════════════════════
+     SCREEN: CONTROLE A BORDO
+═══════════════════════════════════════════════════ -->
+<div id="screen-bordo" class="screen">
+  <div class="container">
+    <div class="rpt-section" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+      <div>
+        <div class="rpt-section-title" style="margin-bottom:.2rem;">⚓ CONTROLE A BORDO</div>
+        <div style="font-size:12px;color:var(--muted);">Separação por BL dentro do navio — mapeamento das pilhas no porão e saída pela plataforma.</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;">
+        <div id="bordo-fila"></div>
+        <button class="btn btn-secondary btn-sm" onclick="loadBordo(true)">↻ ATUALIZAR</button>
+      </div>
+    </div>
+    <div class="rpt-section" style="display:flex;align-items:flex-end;gap:1rem;flex-wrap:wrap;">
+      <div class="form-group" style="min-width:240px;flex:1;">
+        <label>Navio do serviço *</label>
+        <select id="bordo-navio" onchange="bordoSetNavio(this.value)"
+          style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;"></select>
+      </div>
+      <div id="bordo-navio-resumo" style="font-size:12px;color:var(--muted);line-height:1.7;flex:2;min-width:240px;"></div>
+    </div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem;">
+      <button class="btn btn-primary btn-sm"   id="bordo-tab-banco"      onclick="bordoTab('banco')">🗃 BANCO DE BOBINAS</button>
+      <button class="btn btn-secondary btn-sm" id="bordo-tab-porao"      onclick="bordoTab('porao')">⚓ PORÃO</button>
+      <button class="btn btn-secondary btn-sm" id="bordo-tab-plataforma" onclick="bordoTab('plataforma')">🚛 PLATAFORMA</button>
+      <button class="btn btn-secondary btn-sm" id="bordo-tab-resumo"     onclick="bordoTab('resumo')">📊 RESUMO</button>
+    </div>
+    <div id="bordo-conteudo"></div>
+  </div>
+</div>
+
 <div id="screen-granel" class="screen">
   <div class="container">
 
