@@ -490,10 +490,22 @@ function makeDb(){
 const downloads = { async save({filename, data}){ const blob = data instanceof Uint8Array ? new Blob([data], {type:"application/pdf"}) : new Blob([data], {type: filename.endsWith(".json") ? "application/json" : "text/csv;charset=utf-8"});
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); } };
 
+// Nomes iguais com maiúsculas/minúsculas, acentos ou espaços diferentes contam como o mesmo
+const chaveNome = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const SERV_CACHE = {src:null, pr:null, out:null};
 function allServ(){
+  const pr = cfg("prestadores").items;
+  if (SERV_CACHE.src === S.serv && SERV_CACHE.pr === pr) return SERV_CACHE.out.map(s => ({...s}));
   const out = [];
   for (const [mes, doc] of Object.entries(S.serv)) for (const [id, it] of Object.entries(doc.items || {})) if (it && it.data) out.push({...it, id, mes});
-  return out;
+  // Prestador: o nome do cadastro; sem cadastro, a grafia mais usada
+  const canon = new Map(); for (const p of Object.values(prestadores())) if (p.nome && !canon.has(chaveNome(p.nome))) canon.set(chaveNome(p.nome), p.nome.trim());
+  const cont = {}; for (const s of out) if (s.nome){ const k = chaveNome(s.nome); if (!canon.has(k)) ((cont[k] ||= {})[s.nome.trim()] = (cont[k][s.nome.trim()] || 0) + 1); }
+  for (const [k, v] of Object.entries(cont)) canon.set(k, Object.entries(v).sort((a, b) => b[1] - a[1])[0][0]);
+  const maius = v => typeof v === "string" ? v.replace(/\s+/g, " ").trim().toUpperCase() : v;
+  for (const s of out){ if (s.nome) s.nome = canon.get(chaveNome(s.nome)) || s.nome; s.requisitante = maius(s.requisitante); s.terminal = maius(s.terminal); }
+  Object.assign(SERV_CACHE, {src:S.serv, pr, out});
+  return out.map(s => ({...s}));
 }
 function allCaixa(){
   const out = [];
@@ -686,10 +698,10 @@ function renderAll(){
 
 function fillLists(){
   const serv = allServ();
-  const setDL = (id, vals) => { const el = $("#" + id); const html = [...new Set(vals.filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt")).map(v => `<option value="${esc(v)}">`).join(""); if (el._h !== html) { el.innerHTML = html; el._h = html; } };
+  const setDL = (id, vals, maius) => { const el = $("#" + id); const uni = new Map(); for (let v of vals){ if (!v) continue; v = String(v).replace(/\s+/g, " ").trim(); if (maius) v = v.toUpperCase(); if (v && !uni.has(chaveNome(v))) uni.set(chaveNome(v), v); } const html = [...uni.values()].sort((a,b)=>a.localeCompare(b,"pt")).map(v => `<option value="${esc(v)}">`).join(""); if (el._h !== html) { el.innerHTML = html; el._h = html; } };
   setDL("dl-navios", [...serv.map(s => s.navio), ...Object.values(naviosCfg()).map(n => n.nome)]);
-  setDL("dl-terminais", [...(cfg("geral").terminais || []), ...serv.map(s => s.terminal)]);
-  setDL("dl-req", [...(cfg("geral").requisitantes || []), ...serv.map(s => s.requisitante)]);
+  setDL("dl-terminais", [...(cfg("geral").terminais || []), ...serv.map(s => s.terminal)], true);
+  setDL("dl-req", [...(cfg("geral").requisitantes || []), ...serv.map(s => s.requisitante)], true);
   setDL("dl-desc", serv.map(s => s.descricao));
   setDL("dl-pessoas", Object.values(prestadores()).filter(p => p.ativo !== false).map(p => p.nome));
   setDL("dl-tipos", ["Recebido","Despesas PJ","Imposto Pg","Aplicação","Resgate Aplicação","Distribuição Alcinei","Distribuição Luan","Pagamento MO","Custo navio", ...allCaixa().map(c => c.tipo)]);
