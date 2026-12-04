@@ -230,7 +230,8 @@ body{margin:0}
       <div><h2>Serviços prestados</h2><p>Cada linha é uma diária de um prestador. O valor cobrado e o custo saem da tabela de preços pela função, período e tipo de dia.</p></div>
     </div>
     <div class="panel">
-      <h3 id="s-form-title">Novo lançamento</h3>
+      <div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 id="s-form-title" style="margin:0">Novo lançamento</h3>
+        <div class="row"><button class="btn sm" type="button" id="s-modelo">Baixar modelo Excel</button><button class="btn sm" type="button" id="s-importar">Importar Excel</button><input type="file" id="s-arq" accept=".xlsx" hidden></div></div>
       <form class="f" id="s-form" autocomplete="off">
         <div class="fld"><label for="s-data">Data</label><input type="date" id="s-data" required></div>
         <div class="fld"><label for="s-navio">Navio</label><input id="s-navio" list="dl-navios" required></div>
@@ -936,6 +937,220 @@ $("#s-form").addEventListener("submit", async e => {
     }
   } finally { btn.disabled = false; }
 });
+
+/* ---------- MODELO EXCEL E IMPORTAÇÃO DE SERVIÇOS ---------- */
+const IMP_COLS = [
+  {h:"Data", k:"data", w:13, obr:true, nota:"dd/mm/aaaa"},
+  {h:"Navio", k:"navio", w:22, obr:true},
+  {h:"Terminal", k:"terminal", w:16},
+  {h:"Requisitante", k:"requisitante", w:22},
+  {h:"Função", k:"funcao", w:14, obr:true},
+  {h:"Período", k:"periodo", w:10, obr:true},
+  {h:"Tipo de dia", k:"dia", w:12, nota:"vazio = automático"},
+  {h:"Serviço", k:"descricao", w:26},
+  {h:"Prestador", k:"nome", w:26, obr:true, nota:"um por linha ou vários separados por ;"},
+  {h:"Valor cobrado (cada)", k:"valor", w:16, nota:"vazio = tabela"},
+  {h:"Pagar ao prestador (cada)", k:"custo", w:16, nota:"vazio = tabela"},
+  {h:"Faturamento", k:"fat", w:13, nota:"vazio = A FATURAR"},
+  {h:"Pagamento", k:"pag", w:12, nota:"vazio = A PAGAR"}];
+const IMP_HDR = 4; // linha do cabeçalho no modelo
+const opcoes = sel => $$(sel + " option").map(o => o.value);
+const listaUnica = a => [...new Set(a.map(x => String(x || "").trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, "pt"));
+
+async function baixarModelo(){
+  await carregaJs(CDN + "exceljs/4.4.0/exceljs.min.js");
+  const serv = allServ();
+  const listas = {
+    "Função":opcoes("#s-funcao"), "Período":opcoes("#s-periodo"), "Tipo de dia":opcoes("#s-dia"), "Faturamento":["A FATURAR","FATURADO"], "Pagamento":["A PAGAR","PAGO"],
+    "Navio":listaUnica([...Object.values(naviosCfg()).map(n => n.nome), ...serv.filter(s => s.data >= iso(new Date(Date.now() - 120*864e5))).map(s => s.navio)]),
+    "Prestador":listaUnica(Object.values(prestadores()).filter(p => p.ativo !== false).map(p => p.nome)),
+    "Terminal":listaUnica(serv.map(s => s.terminal)), "Requisitante":listaUnica(serv.map(s => s.requisitante)), "Serviço":listaUnica(serv.map(s => s.descricao))};
+  const wb = new window.ExcelJS.Workbook(); wb.creator = "4Sides"; wb.created = new Date();
+  const fill = h => ({type:"pattern", pattern:"solid", fgColor:{argb:"FF" + h}});
+  const font = (o = {}) => ({name:"Calibri", size:10, color:{argb:"FF" + RC.tinta}, ...o});
+  const L = i => String.fromCharCode(65 + i);
+  const ws = wb.addWorksheet("Serviços", {views:[{state:"frozen", ySplit:IMP_HDR, showGridLines:true}]});
+  ws.columns = IMP_COLS.map(c => ({width:c.w}));
+  ws.getRow(1).height = 24;
+  ws.getCell("A1").value = "4Sides · Importação de serviços prestados"; ws.getCell("A1").font = font({size:14, bold:true});
+  ws.getCell("A2").value = "Uma linha por diária. Colunas com * são obrigatórias. Valores vazios saem da tabela de preços. Veja a aba Instruções."; ws.getCell("A2").font = font({size:9, color:{argb:"FF" + RC.cinza}});
+  const hr = ws.getRow(IMP_HDR); hr.height = 30;
+  IMP_COLS.forEach((c, i) => { const cel = hr.getCell(i + 1); cel.value = c.h + (c.obr ? " *" : ""); cel.font = font({bold:true, color:{argb:"FFFFFFFF"}});
+    cel.fill = fill(c.obr ? RC.tinta : RC.grafite); cel.alignment = {vertical:"middle", horizontal:"center", wrapText:true};
+    if (c.nota) cel.note = c.nota; });
+  ws.getRow(IMP_HDR - 1).values = IMP_COLS.map(c => c.nota || ""); ws.getRow(IMP_HDR - 1).font = font({size:8, italic:true, color:{argb:"FF" + RC.cinza}});
+  ws.getRow(IMP_HDR - 1).alignment = {horizontal:"center", wrapText:true}; ws.getRow(IMP_HDR - 1).height = 24;
+  // Aba oculta com as listas para os menus suspensos
+  const wl = wb.addWorksheet("Listas", {state:"veryHidden"}); const ref = {};
+  Object.entries(listas).forEach(([nome, vals], i) => { wl.getCell(1, i + 1).value = nome; vals.forEach((v, j) => wl.getCell(j + 2, i + 1).value = v);
+    if (vals.length) ref[nome] = `Listas!$${L(i)}$2:$${L(i)}$${vals.length + 1}`; });
+  const N = 1000;
+  for (let r = IMP_HDR + 1; r <= IMP_HDR + N; r++){
+    IMP_COLS.forEach((c, i) => { const cel = ws.getCell(r, i + 1);
+      if (c.k === "data"){ cel.numFmt = "dd/mm/yyyy"; cel.dataValidation = {type:"date", operator:"greaterThan", allowBlank:true, formulae:[new Date(Date.UTC(2020,0,1))], showErrorMessage:true, errorTitle:"Data", error:"Digite uma data no formato dd/mm/aaaa."}; }
+      else if (c.k === "valor" || c.k === "custo"){ cel.numFmt = '"R$" #,##0.00'; cel.dataValidation = {type:"decimal", operator:"greaterThanOrEqual", allowBlank:true, formulae:[0], showErrorMessage:true, error:"Digite só o número, ex.: 350 ou 350,50."}; }
+      else if (ref[c.h]){ const fixa = ["funcao","periodo","dia","fat","pag"].includes(c.k);
+        // Listas fixas bloqueiam valor errado; navio, prestador etc. aceitam nomes novos
+        cel.dataValidation = {type:"list", allowBlank:true, formulae:[ref[c.h]], showErrorMessage:fixa, errorStyle:fixa ? "stop" : "information", error:fixa ? "Escolha uma opção da lista." : "Nome novo: será cadastrado na importação."}; }
+      if (r % 2 === 0) cel.fill = fill(RC.zebra);
+      cel.border = {bottom:{style:"hair", color:{argb:"FF" + RC.linha}}}; cel.font = font(); });
+  }
+  ws.autoFilter = {from:{row:IMP_HDR, column:1}, to:{row:IMP_HDR, column:IMP_COLS.length}};
+  // Instruções
+  const wi = wb.addWorksheet("Instruções", {views:[{showGridLines:false}]}); wi.columns = [{width:26}, {width:90}];
+  wi.getCell("A1").value = "Como preencher"; wi.getCell("A1").font = font({size:14, bold:true});
+  const txt = [
+    ["Uma linha = uma diária", "Cada linha é a diária de um prestador. Para lançar várias pessoas no mesmo turno, use uma linha por pessoa ou escreva os nomes na coluna Prestador separados por ponto e vírgula (;)."],
+    ["Data *", "Formato dd/mm/aaaa."],
+    ["Navio *", "Nome do navio. Escolha da lista ou digite um novo."],
+    ["Função *", listas["Função"].join(", ")],
+    ["Período *", listas["Período"].join(", ")],
+    ["Tipo de dia", "Normal, Domingo ou Feriado. Vazio: o sistema define Normal ou Domingo pela data (feriado precisa ser informado)."],
+    ["Serviço", "Descrição do serviço, ex.: Descarga Bobinas. Em navio por tonelagem, define se a linha entra na tonelagem."],
+    ["Valor cobrado / Pagar", "Deixe vazio para usar a tabela de preços (função + período + tipo de dia). Preencha só se for um valor diferente. Em serviço coberto pela tonelagem o valor cobrado fica zero."],
+    ["Faturamento / Pagamento", "Vazio = A FATURAR e A PAGAR."],
+    ["Importar", "No sistema, aba Serviços, clique em Importar Excel e escolha este arquivo. Antes de gravar aparece uma prévia com o total e os erros de cada linha; linhas que já existem no sistema são ignoradas."]];
+  txt.forEach(([a, b], i) => { const r = wi.getRow(i + 3); r.getCell(1).value = a; r.getCell(2).value = b; r.getCell(1).font = font({bold:true}); r.getCell(2).font = font();
+    r.getCell(2).alignment = {wrapText:true, vertical:"top"}; r.getCell(1).alignment = {vertical:"top"}; r.height = Math.max(16, Math.ceil(b.length / 95) * 14); });
+  const buf = await wb.xlsx.writeBuffer();
+  salvaBlob("Modelo importação de serviços - 4Sides.xlsx", new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+}
+$("#s-modelo").addEventListener("click", async e => { const b = e.currentTarget; b.disabled = true;
+  try { await baixarModelo(); } catch (err) { console.warn(err); toast("Não foi possível gerar o modelo: " + (err.message || err)); } finally { b.disabled = false; } });
+
+// Valor de uma célula do ExcelJS em texto/número/data
+function celVal(v){
+  if (v == null) return "";
+  if (v instanceof Date) return v;
+  if (typeof v === "object"){ if ("result" in v) return celVal(v.result); if (v.richText) return v.richText.map(t => t.text).join(""); if ("text" in v) return celVal(v.text); if (v.error) return ""; return ""; }
+  return v;
+}
+function impData(v){
+  if (v instanceof Date) return v.getUTCFullYear() + "-" + String(v.getUTCMonth()+1).padStart(2,"0") + "-" + String(v.getUTCDate()).padStart(2,"0");
+  if (typeof v === "number" && v > 20000 && v < 80000) return impData(new Date(Math.round((v - 25569) * 864e5)));
+  const s = String(v).trim(); let m;
+  if ((m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/))){ const y = m[3].length === 2 ? "20" + m[3] : m[3]; return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`; }
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  return null;
+}
+const dataOk = d => { if (!d) return false; const x = parse(d); return !isNaN(x) && iso(x) === d && d >= "2020-01-01" && d <= "2099-12-31"; };
+function impNum(v){
+  if (v === "" || v == null) return null;
+  if (typeof v === "number") return v;
+  let s = String(v).replace(/R\$|\s/g, ""); if (!s) return null;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  const n = Number(s); return isFinite(n) ? n : NaN;
+}
+const casaOpcao = (v, lista, chave = normServ) => { const k = chave(v); return k ? lista.find(o => chave(o) === k) || null : null; };
+const chaveDup = s => [s.data, s.navio, (s.nome || "").toLowerCase(), s.funcao, s.periodo].join("|");
+
+async function lerPlanilha(arq){
+  await carregaJs(CDN + "exceljs/4.4.0/exceljs.min.js");
+  const wb = new window.ExcelJS.Workbook(); await wb.xlsx.load(await arq.arrayBuffer());
+  const ws = wb.getWorksheet("Serviços") || wb.worksheets.find(w => w.state === "visible") || wb.worksheets[0];
+  if (!ws) throw new Error("planilha vazia");
+  // Acha a linha do cabeçalho (onde estão "Data" e "Prestador") e mapeia as colunas pelo nome
+  const norm = s => normServ(String(celVal(s)).replace(/\*/g, ""));
+  let hdr = 0, mapa = {};
+  for (let r = 1; r <= Math.min(15, ws.rowCount) && !hdr; r++){
+    const row = ws.getRow(r); const m = {};
+    row.eachCell((c, col) => { const t = norm(c.value); const col_ = IMP_COLS.find(x => t === normServ(x.h) || t.startsWith(normServ(x.h.replace(/ \(.*/, "")))); if (col_ && !m[col_.k]) m[col_.k] = col; });
+    if (m.data && m.nome) { hdr = r; mapa = m; }
+  }
+  if (!hdr) throw new Error('não achei o cabeçalho (colunas "Data" e "Prestador"). Use o modelo baixado do sistema.');
+  const brutas = [];
+  for (let r = hdr + 1; r <= ws.rowCount; r++){
+    const row = ws.getRow(r); const o = {linha:r};
+    for (const [k, col] of Object.entries(mapa)) o[k] = celVal(row.getCell(col).value);
+    if (IMP_COLS.some(c => String(o[c.k] ?? "").trim() !== "")) brutas.push(o);
+  }
+  return brutas;
+}
+
+function validarImport(brutas){
+  const FUN = opcoes("#s-funcao"), PER = opcoes("#s-periodo"), DIA = opcoes("#s-dia");
+  const T = tonSet(); const pr = Object.values(prestadores());
+  const existentes = new Set(allServ().map(chaveDup)); const noArquivo = new Set();
+  const linhas = [];
+  for (const b of brutas){
+    const erros = []; const t = k => String(b[k] ?? "").trim();
+    const data = impData(b.data); if (!dataOk(data)) erros.push(t("data") ? `data inválida (${t("data")})` : "falta a data");
+    const navio = t("navio").toUpperCase(); if (!navio) erros.push("falta o navio");
+    const funcao = casaOpcao(t("funcao"), FUN); if (!funcao) erros.push(t("funcao") ? `função "${t("funcao")}" não existe` : "falta a função");
+    const periodo = casaOpcao(t("periodo"), PER, s => String(s || "").replace(/\D/g, "").replace(/^(\d)(?=\d{2}$)/, "0$1")); if (!periodo) erros.push(t("periodo") ? `período "${t("periodo")}" não existe` : "falta o período");
+    let dia = t("dia") ? casaOpcao(t("dia"), DIA) : null; if (t("dia") && !dia) erros.push(`tipo de dia "${t("dia")}" não existe`);
+    if (!dia && dataOk(data)) dia = parse(data).getDay() === 0 ? "Domingo" : "Normal";
+    const fat = t("fat") ? casaOpcao(t("fat"), ["A FATURAR","FATURADO"]) : "A FATURAR"; if (!fat) erros.push(`faturamento "${t("fat")}" inválido`);
+    const pag = t("pag") ? casaOpcao(t("pag"), ["A PAGAR","PAGO"]) : "A PAGAR"; if (!pag) erros.push(`pagamento "${t("pag")}" inválido`);
+    const descricao = t("descricao");
+    const ton = navio && T.has(navio, descricao);
+    const tab = funcao && periodo && dia ? preco(funcao, periodo, dia) : null;
+    let valor = impNum(b.valor), custo = impNum(b.custo);
+    if (Number.isNaN(valor)) { erros.push(`valor cobrado "${t("valor")}" inválido`); valor = 0; }
+    if (Number.isNaN(custo)) { erros.push(`valor a pagar "${t("custo")}" inválido`); custo = 0; }
+    const daTab = {valor:valor == null, custo:custo == null};
+    if (valor == null) valor = tab ? tab.valor : null;
+    if (custo == null) custo = tab ? tab.custo : null;
+    if (ton) valor = 0;
+    if (valor == null && funcao && periodo && dia) erros.push("sem preço na tabela: preencha o valor cobrado");
+    if (custo == null && funcao && periodo && dia) erros.push("sem preço na tabela: preencha o valor a pagar");
+    const nomes = t("nome").split(/[;\n]+/).map(s => s.trim().replace(/\s+/g, " ")).filter(Boolean); if (!nomes.length) erros.push("falta o prestador");
+    const base = {data, navio, terminal:t("terminal").toUpperCase(), requisitante:t("requisitante").toUpperCase(), funcao, periodo, dia, descricao, valor:+valor || 0, custo:+custo || 0, fat:ton ? "A FATURAR" : fat, pag};
+    if (pag === "PAGO" && dataOk(data)) base.pagoEm = fridayOf(data);
+    for (const n of (nomes.length ? nomes : [""])){
+      const conhecido = pr.find(p => p.nome.toLowerCase() === n.toLowerCase());
+      const it = {...base, nome:conhecido ? conhecido.nome : n};
+      const st = {linha:b.linha, it, erros:[...erros], ton, daTab, novoPrestador:!!n && !conhecido, dup:""};
+      if (!st.erros.length){ const k = chaveDup(it); if (existentes.has(k)) st.dup = "já está no sistema"; else if (noArquivo.has(k)) st.dup = "repetida na planilha"; noArquivo.add(k); }
+      linhas.push(st);
+    }
+  }
+  return linhas;
+}
+
+const IMP = {linhas:[], arquivo:""};
+function rImport(){
+  const L = IMP.linhas, ok = L.filter(l => !l.erros.length), novos = ok.filter(l => !l.dup), dups = ok.filter(l => l.dup), errs = L.filter(l => l.erros.length);
+  const incluirDup = !!$("#imp-dup")?.checked; const vai = incluirDup ? ok : novos;
+  const prNovos = listaUnica(vai.filter(l => l.novoPrestador).map(l => l.it.nome));
+  const navios = listaUnica(vai.map(l => l.it.navio));
+  const st = l => l.erros.length ? `<span class="chip bad">${esc(l.erros.join("; "))}</span>` : l.dup ? `<span class="chip warn">${esc(l.dup)}</span>` : `<span class="chip good">ok</span>`;
+  const mostrar = [...errs, ...dups, ...novos].slice(0, 400);
+  const html = `<p class="muted" style="margin-top:0">${esc(IMP.arquivo)}</p>
+    <div class="kpis" style="margin-bottom:12px">
+      <div class="kpi"><div class="lbl">Prontas para importar</div><div class="v">${vai.length}</div><div class="s">${navios.length ? esc(navios.join(", ")) : "nenhum navio"}</div></div>
+      <div class="kpi"><div class="lbl">Total a cobrar</div><div class="v">${R(sum(vai, l => l.it.valor))}</div><div class="s">a pagar ${R(sum(vai, l => l.it.custo))}</div></div>
+      <div class="kpi"><div class="lbl">Com erro</div><div class="v">${errs.length}</div><div class="s">${errs.length ? "corrija na planilha e importe de novo" : "nenhum"}</div></div>
+      <div class="kpi"><div class="lbl">Repetidas</div><div class="v">${dups.length}</div><div class="s">${dups.length ? (incluirDup ? "serão importadas" : "serão ignoradas") : "nenhuma"}</div></div>
+    </div>
+    ${prNovos.length ? `<p class="hint">Prestadores novos que serão cadastrados como avulsos: ${esc(prNovos.join(", "))}</p>` : ""}
+    ${dups.length ? `<label class="row" style="margin-bottom:8px"><input type="checkbox" id="imp-dup" ${incluirDup ? "checked" : ""}> Importar também as linhas repetidas</label>` : ""}
+    <div class="tbl-wrap" style="max-height:46vh"><table><thead><tr><th>Linha</th><th>Situação</th><th>Data</th><th>Navio</th><th>Prestador</th><th>Função</th><th>Período</th><th>Dia</th><th>Serviço</th><th class="n">Cobrado</th><th class="n">Pagar</th></tr></thead><tbody>
+    ${mostrar.map(l => `<tr><td>${l.linha}</td><td>${st(l)}</td><td>${fd(l.it.data || "")}</td><td>${esc(l.it.navio)}</td><td>${esc(l.it.nome)}</td><td>${esc(l.it.funcao || "")}</td><td>${esc(l.it.periodo || "")}</td><td>${esc(l.it.dia || "")}</td><td>${esc(l.it.descricao)}</td>
+      <td class="n">${l.erros.length ? "" : l.ton ? '<span class="muted">tonelagem</span>' : R(l.it.valor)}</td><td class="n">${l.erros.length ? "" : R(l.it.custo)}</td></tr>`).join("")}
+    </tbody></table></div>
+    ${L.length > mostrar.length ? `<p class="hint">Mostrando ${mostrar.length} de ${L.length} linhas.</p>` : ""}
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="imp-ok" ${vai.length && canWrite ? "" : "disabled"}>Importar ${vai.length} lançamento${vai.length === 1 ? "" : "s"}</button>
+      <button class="btn" id="imp-cancel">Cancelar</button></div>`;
+  showDialog("Importar serviços do Excel", html);
+  $("#imp-dup")?.addEventListener("change", rImport);
+  $("#imp-cancel").addEventListener("click", () => $("#dlg").close());
+  $("#imp-ok").addEventListener("click", async e => { const b = e.currentTarget; b.disabled = true; b.textContent = "Importando…";
+    try {
+      const items = vai.map(l => ({...l.it, id:uid()}));
+      for (let i = 0; i < items.length; i += 300) await saveServItems(items.slice(i, i + 300));
+      if (prNovos.length){ const pr = prestadores(); const add = prNovos.filter(n => !Object.values(pr).some(p => p.nome.toLowerCase() === n.toLowerCase()));
+        if (add.length) await merge("config", "prestadores", {items:Object.fromEntries(add.map(n => [slug(n), {nome:n, tipo:"Avulso", ativo:true}]))}); }
+      $("#dlg").close(); toast(`${items.length} lançamento${items.length === 1 ? "" : "s"} importado${items.length === 1 ? "" : "s"}.`);
+    } catch (err) { b.disabled = false; b.textContent = "Tentar de novo"; } });
+}
+$("#s-importar").addEventListener("click", () => { if (!canWrite){ toast("Você está em modo leitura."); return; } $("#s-arq").value = ""; $("#s-arq").click(); });
+$("#s-arq").addEventListener("change", async e => { const arq = e.target.files[0]; if (!arq) return;
+  const b = $("#s-importar"); b.disabled = true; b.textContent = "Lendo…";
+  try { const brutas = await lerPlanilha(arq); if (!brutas.length){ toast("A planilha não tem linhas preenchidas."); return; }
+    IMP.linhas = validarImport(brutas); IMP.arquivo = `${arq.name} · ${brutas.length} linha${brutas.length === 1 ? "" : "s"} preenchida${brutas.length === 1 ? "" : "s"}`; rImport(); }
+  catch (err) { console.warn(err); toast("Não foi possível ler o arquivo: " + (err.message || err)); }
+  finally { b.disabled = false; b.textContent = "Importar Excel"; } });
 
 /* ---------- PAGAMENTOS ---------- */
 const PG = {unsel:new Set()};
