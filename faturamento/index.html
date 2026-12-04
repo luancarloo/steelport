@@ -234,6 +234,7 @@ body{margin:0}
         <div class="row"><button class="btn sm" type="button" id="s-modelo">Baixar modelo Excel</button><button class="btn sm" type="button" id="s-importar">Importar Excel</button><input type="file" id="s-arq" accept=".xlsx" hidden></div></div>
       <form class="f" id="s-form" autocomplete="off">
         <div class="fld"><label for="s-data">Data</label><input type="date" id="s-data" required></div>
+        <div class="fld" id="s-ate-fld"><label for="s-ate">Repetir até <span class="hint">(opcional)</span></label><input type="date" id="s-ate" title="Lança a mesma equipe em todos os dias, da Data até este dia"></div>
         <div class="fld"><label for="s-navio">Navio</label><input id="s-navio" list="dl-navios" required></div>
         <div class="fld"><label for="s-terminal">Terminal</label><input id="s-terminal" list="dl-terminais"></div>
         <div class="fld"><label for="s-req">Requisitante</label><input id="s-req" list="dl-req"></div>
@@ -269,6 +270,7 @@ body{margin:0}
       <button class="btn sm" data-bulk="fat" disabled>Marcar faturado</button>
       <button class="btn sm" data-bulk="pago" disabled>Marcar pago</button>
       <button class="btn sm" data-bulk="apagar" disabled>Voltar para a pagar</button>
+      <button class="btn sm" id="s-dup" disabled title="Copia as linhas selecionadas (a equipe) para outros dias">Duplicar para outros dias</button>
       <span style="flex:1"></span>
       <button class="btn sm" id="s-csv">Exportar CSV</button>
     </div>
@@ -843,6 +845,7 @@ function setOpts(sel, opts, def){
 function updBulk(){
   const n = SF.sel.size; $("#s-selcount").textContent = n ? `${n} selecionada${n>1?"s":""}` : "Nenhuma linha selecionada";
   $$("#s-bulk [data-bulk]").forEach(b => b.disabled = !n || !canWrite);
+  $("#s-dup").disabled = !n || !canWrite;
 }
 ["#f-mes","#f-navio","#f-pessoa","#f-pag","#f-fat"].forEach(s => $(s).addEventListener("change", () => { SF.limit = 150; rServicos(); }));
 $("#f-busca").addEventListener("input", () => { clearTimeout(SF.qt); SF.qt = setTimeout(() => { SF.limit = 150; rServicos(); }, 200); });
@@ -867,6 +870,49 @@ $$("#s-bulk [data-bulk]").forEach(b => b.addEventListener("click", async () => {
   const patch = k === "fat" ? {fat:"FATURADO"} : k === "pago" ? {pag:"PAGO", pagoEm:fridayOf(today())} : {pag:"A PAGAR", pagoEm:null};
   await patchServ(items, patch); SF.sel.clear(); toast(`${items.length} lançamentos atualizados.`);
 }));
+// Duplicar a equipe selecionada para outros dias
+const chaveEquipe = s => [s.navio, (s.nome || "").toLowerCase(), s.funcao, s.periodo, s.terminal || "", s.requisitante || "", s.descricao || ""].join("|");
+function abrirDuplicar(){
+  const sel = allServ().filter(s => SF.sel.has(s.id)); if (!sel.length) return;
+  // Uma linha por pessoa/turno (se a seleção tiver vários dias da mesma equipe, não multiplica)
+  const eq = [...new Map(sel.sort((a,b) => b.data.localeCompare(a.data)).map(s => [chaveEquipe(s), s])).values()];
+  const ult = sel.reduce((m, s) => s.data > m ? s.data : m, ""); const prox = (() => { const d = parse(ult); d.setDate(d.getDate() + 1); return iso(d); })();
+  const navios = listaUnica(eq.map(s => s.navio));
+  showDialog("Duplicar equipe para outros dias", `
+    <p style="margin-top:0">${eq.length} pessoa${eq.length>1?"s":""}/turno${eq.length>1?"s":""} de ${esc(navios.join(", "))}${sel.length > eq.length ? ` <span class="muted">(${sel.length} linhas selecionadas; as repetidas da mesma pessoa e turno contam uma vez)</span>` : ""}.</p>
+    <form class="f" id="dp-form" autocomplete="off">
+      <div class="fld"><label for="dp-de">Do dia</label><input type="date" id="dp-de" value="${prox}" required></div>
+      <div class="fld"><label for="dp-ate">Até o dia</label><input type="date" id="dp-ate" value="${prox}" required></div>
+    </form>
+    <div style="display:grid;gap:6px;margin:10px 0"><label class="row"><input type="checkbox" id="dp-dom"> Pular domingos</label>
+      <label class="row"><input type="checkbox" id="dp-st"> Manter faturamento e pagamento como estão (senão: A FATURAR e A PAGAR)</label></div>
+    <p class="hint">O tipo de dia (Normal ou Domingo) e o preço da tabela são ajustados para cada data. Valores digitados à mão são mantidos. Diárias que já existem no dia não são lançadas de novo.</p>
+    <div class="tbl-wrap" style="max-height:30vh"><table><thead><tr><th>Prestador</th><th>Navio</th><th>Função</th><th>Período</th><th>Serviço</th></tr></thead><tbody>
+      ${eq.map(s => `<tr><td>${esc(s.nome)}</td><td>${esc(s.navio)}</td><td>${esc(cap(s.funcao))}</td><td class="mono">${esc(s.periodo)}</td><td>${esc(s.descricao)}</td></tr>`).join("")}</tbody></table></div>
+    <p id="dp-resumo" style="font-weight:600"></p>
+    <div class="row"><button class="btn pri" id="dp-ok">Duplicar</button><button class="btn" id="dp-cancel">Cancelar</button></div>`);
+  const gerar = () => { const de = $("#dp-de").value, ate = $("#dp-ate").value || de; const dias = de && ate >= de ? diasEntre(de, ate, $("#dp-dom").checked) : [];
+    const manter = $("#dp-st").checked; const existentes = new Set(allServ().map(chaveDup));
+    const its = dias.flatMap(d => eq.map(s => { const it = paraDia(s, d); if (!manter){ it.fat = "A FATURAR"; it.pag = "A PAGAR"; delete it.pagoEm; } return it; }));
+    const novos = its.filter(it => !existentes.has(chaveDup(it)));
+    return {dias, its, novos}; };
+  const upd = () => { const {dias, its, novos} = gerar(); const T = tonSet(); const b = $("#dp-ok");
+    const limite = $("#dp-de").value && $("#dp-ate").value && diasEntre($("#dp-de").value, $("#dp-ate").value).length >= MAX_DIAS;
+    $("#dp-resumo").textContent = !dias.length ? "Escolha um período válido." :
+      `${novos.length} diária${novos.length === 1 ? "" : "s"} em ${dias.length} dia${dias.length>1?"s":""} (${fds(dias[0])} a ${fds(dias[dias.length-1])}) · cobrar ${R(sum(novos, x => vCob(x, T)))} · pagar ${R(sum(novos, x => x.custo))}`
+      + (its.length > novos.length ? ` · ${its.length - novos.length} já lançada${its.length - novos.length > 1 ? "s" : ""}, fica${its.length - novos.length > 1 ? "m" : ""} de fora` : "") + (limite ? ` · máximo de ${MAX_DIAS} dias por vez` : "");
+    b.disabled = !novos.length || !canWrite; b.textContent = `Duplicar ${novos.length} diária${novos.length === 1 ? "" : "s"}`; };
+  ["#dp-de","#dp-ate","#dp-dom","#dp-st"].forEach(s => $(s).addEventListener("change", upd));
+  $("#dp-de").addEventListener("change", () => { if ($("#dp-ate").value < $("#dp-de").value){ $("#dp-ate").value = $("#dp-de").value; upd(); } });
+  $("#dp-form").addEventListener("submit", e => e.preventDefault());
+  $("#dp-cancel").addEventListener("click", () => $("#dlg").close());
+  $("#dp-ok").addEventListener("click", async e => { const b = e.currentTarget; const {novos} = gerar(); if (!novos.length) return; b.disabled = true; b.textContent = "Lançando…";
+    try { const items = novos.map(it => ({...it, id:uid()})); for (let i = 0; i < items.length; i += 300) await saveServItems(items.slice(i, i + 300));
+      SF.sel.clear(); $("#dlg").close(); toast(`${items.length} diária${items.length>1?"s":""} duplicada${items.length>1?"s":""}.`); }
+    catch (err) { upd(); } });
+  upd();
+}
+$("#s-dup").addEventListener("click", abrirDuplicar);
 $("#s-csv").addEventListener("click", async () => {
   const rows = S.filtered || [];
   const head = ["Data","Navio","Prestador","Função","Período","Dia","Terminal","Serviço","Requisitante","Cobrado","Pagar","Faturamento","Pagamento","Pago em"];
@@ -881,10 +927,35 @@ $("#s-csv").addEventListener("click", async () => {
 function autoDia(){ const d = $("#s-data").value; if (!d) return; const sel = $("#s-dia"); if (sel.value === "Feriado") return; sel.value = parse(d).getDay() === 0 ? "Domingo" : "Normal"; }
 function autoPreco(){ const p = preco($("#s-funcao").value, $("#s-periodo").value, $("#s-dia").value); const ton = isTon($("#s-navio").value.trim().toUpperCase(), $("#s-desc").value);
   $("#s-valor").value = ton ? 0 : p ? p.valor : ""; $("#s-custo").value = p ? p.custo : ""; preview(); }
-function preview(){ const n = SF.editing ? 1 : SF.people.length + ($("#s-pessoa").value.trim() ? 1 : 0); const ton = isTon($("#s-navio").value.trim().toUpperCase(), $("#s-desc").value);
+// Dias de "de" até "ate" (inclusive); sem "ate" só o próprio dia
+const MAX_DIAS = 62;
+function diasEntre(de, ate, pularDom){ if (!de) return []; if (!ate || ate <= de) return [de]; const r = [];
+  for (let d = parse(de); iso(d) <= ate && r.length < MAX_DIAS; d.setDate(d.getDate() + 1)) if (!(pularDom && d.getDay() === 0)) r.push(iso(d));
+  return r; }
+// Copia uma diária para outro dia: tipo de dia pela data (feriado só no dia original) e preço da tabela do novo tipo de dia,
+// quando a original estava no preço da tabela; valor digitado à mão é mantido
+function paraDia(src, d){
+  const dia = src.dia === "Feriado" && d === src.data ? "Feriado" : parse(d).getDay() === 0 ? "Domingo" : "Normal";
+  const ton = isTon(src.navio, src.descricao);
+  const tOrig = preco(src.funcao, src.periodo, src.dia || "Normal"), tNovo = preco(src.funcao, src.periodo, dia);
+  const usaTab = tOrig && tNovo && (ton || +src.valor === tOrig.valor) && +src.custo === tOrig.custo;
+  const it = {data:d, navio:src.navio, terminal:src.terminal, requisitante:src.requisitante, funcao:src.funcao, periodo:src.periodo, dia, descricao:src.descricao,
+    nome:src.nome, valor:usaTab ? tNovo.valor : +src.valor || 0, custo:usaTab ? tNovo.custo : +src.custo || 0, fat:src.fat || "A FATURAR", pag:src.pag || "A PAGAR"};
+  if (ton) it.valor = 0;
+  if (it.pag === "PAGO") it.pagoEm = fridayOf(d);
+  return it; }
+function formDias(){ return SF.editing ? [$("#s-data").value] : diasEntre($("#s-data").value, $("#s-ate").value); }
+function preview(){ const np = SF.editing ? 1 : SF.people.length + ($("#s-pessoa").value.trim() ? 1 : 0); const ton = isTon($("#s-navio").value.trim().toUpperCase(), $("#s-desc").value);
   const v = +$("#s-valor").value || 0, c = +$("#s-custo").value || 0;
   $("#s-valor").disabled = ton; $("#s-fat").disabled = ton;
-  $("#s-preview").textContent = n ? `${n} diária${n>1?"s":""}: ${ton ? "navio por tonelagem (cobrança no final do navio)" : "cobrar " + R(v*n)} · pagar ${R(c*n)} · paga na sexta ${fd(fridayOf($("#s-data").value || today()))}` : (ton ? "Navio por tonelagem: só o valor a pagar ao prestador é lançado." : !v && !c ? "Sem preço na tabela para essa combinação; digite os valores." : ""); }
+  const dias = formDias(), nd = Math.max(1, dias.length), n = np * nd;
+  let tv = v * n, tc = c * n;
+  if (nd > 1 && np){ const src = {navio:$("#s-navio").value.trim().toUpperCase(), descricao:$("#s-desc").value.trim(), funcao:$("#s-funcao").value, periodo:$("#s-periodo").value, dia:$("#s-dia").value, data:dias[0], valor:v, custo:c};
+    const its = dias.map(d => paraDia(src, d)); tv = sum(its, x => x.valor) * np; tc = sum(its, x => x.custo) * np; }
+  const ate = $("#s-ate").value, ateErr = !SF.editing && ate && $("#s-data").value && ate < $("#s-data").value;
+  const qtd = nd > 1 ? `${n} diárias (${np} pessoa${np>1?"s":""} × ${nd} dias, ${fds(dias[0])} a ${fds(dias[nd-1])})` : `${n} diária${n>1?"s":""}`;
+  $("#s-preview").textContent = ateErr ? '"Repetir até" é antes da data: será lançado só um dia.' : n ? `${qtd}: ${ton ? "navio por tonelagem (cobrança no final do navio)" : "cobrar " + R(tv)} · pagar ${R(tc)}${nd > 1 ? "" : " · paga na sexta " + fd(fridayOf($("#s-data").value || today()))}` : (ton ? "Navio por tonelagem: só o valor a pagar ao prestador é lançado." : !v && !c ? "Sem preço na tabela para essa combinação; digite os valores." : ""); }
+$("#s-ate").addEventListener("change", preview);
 $("#s-data").addEventListener("change", () => { autoDia(); autoPreco(); });
 $("#s-navio").addEventListener("change", () => { if (!SF.editing) autoPreco(); else preview(); });
 $("#s-desc").addEventListener("change", () => { if (!SF.editing) autoPreco(); else preview(); });
@@ -902,14 +973,14 @@ $("#s-pessoa").addEventListener("keydown", e => { if (e.key === "Enter" || e.key
 $("#s-pessoa").addEventListener("change", () => { if (Object.values(prestadores()).some(p => p.nome === $("#s-pessoa").value)) addPerson(); });
 $("#s-pessoa").addEventListener("input", preview);
 $("#s-people").addEventListener("click", e => { if (e.target.dataset.rm != null){ SF.people.splice(+e.target.dataset.rm, 1); renderPeople(); } else $("#s-pessoa").focus(); });
-function startEdit(it){ if (!it) return; SF.editing = it;
+function startEdit(it){ if (!it) return; SF.editing = it; $("#s-ate-fld").hidden = true;
   $("#s-data").value = it.data; $("#s-navio").value = it.navio || ""; $("#s-terminal").value = it.terminal || ""; $("#s-req").value = it.requisitante || "";
   $("#s-funcao").value = it.funcao; $("#s-periodo").value = it.periodo; $("#s-dia").value = it.dia || "Normal"; $("#s-desc").value = it.descricao || "";
   $("#s-valor").value = it.valor; $("#s-custo").value = it.custo; $("#s-fat").value = it.fat || "A FATURAR"; $("#s-pag").value = it.pag || "A PAGAR";
   SF.people = [it.nome]; renderPeople();
   $("#s-form-title").textContent = `Editando lançamento de ${it.nome} em ${fd(it.data)}`; $("#s-submit").textContent = "Salvar alterações"; $("#s-cancel").hidden = false;
   $("#s-form").scrollIntoView({behavior:"smooth", block:"start"}); }
-function endEdit(){ SF.editing = null; SF.people = []; renderPeople(); $("#s-form-title").textContent = "Novo lançamento"; $("#s-submit").textContent = "Lançar"; $("#s-cancel").hidden = true; $("#s-pag").value = "A PAGAR"; $("#s-fat").value = "A FATURAR"; }
+function endEdit(){ SF.editing = null; $("#s-ate-fld").hidden = false; SF.people = []; renderPeople(); $("#s-form-title").textContent = "Novo lançamento"; $("#s-submit").textContent = "Lançar"; $("#s-cancel").hidden = true; $("#s-pag").value = "A PAGAR"; $("#s-fat").value = "A FATURAR"; }
 $("#s-cancel").addEventListener("click", endEdit);
 $("#s-form").addEventListener("submit", async e => {
   e.preventDefault(); if (!canWrite) return;
@@ -928,12 +999,18 @@ $("#s-form").addEventListener("submit", async e => {
       if (old.mes !== it.data.slice(0,7)) await merge("servicos", old.mes, {items:{[old.id]: null}});
       await saveServItems([it]); toast("Lançamento atualizado."); endEdit();
     } else {
-      const items = SF.people.map(nome => ({...base, nome, id:uid()}));
-      await saveServItems(items);
+      const dias = formDias();
+      // Vários dias: cada dia com o tipo de dia e o preço certos; um dia só: exatamente o que está no formulário
+      const items = dias.length > 1 ? dias.flatMap(d => SF.people.map(nome => ({...paraDia({...base, nome}, d), id:uid()})))
+        : SF.people.map(nome => ({...base, nome, id:uid()}));
+      const existentes = new Set(allServ().map(chaveDup)); const novosIt = items.filter(it => !existentes.has(chaveDup(it))); const rep = items.length - novosIt.length;
+      if (rep && !confirm(`${rep} dessas diárias já estão lançadas (mesmo dia, navio, prestador, função e período).\n\nOK = lançar só as ${novosIt.length} que faltam\nCancelar = não lançar nada`)) return;
+      if (!novosIt.length){ toast("Todas essas diárias já estavam lançadas."); return; }
+      await saveServItems(novosIt);
       const pr = prestadores(); const novos = SF.people.filter(n => !Object.values(pr).some(p => p.nome.toLowerCase() === n.toLowerCase()));
       if (novos.length) await merge("config", "prestadores", {items:Object.fromEntries(novos.map(n => [slug(n), {nome:n, tipo:"Avulso", ativo:true}]))});
-      toast(`${items.length} diária${items.length>1?"s":""} lançada${items.length>1?"s":""}.`);
-      SF.people = []; renderPeople();
+      toast(`${novosIt.length} diária${novosIt.length>1?"s":""} lançada${novosIt.length>1?"s":""}${dias.length > 1 ? ` em ${dias.length} dias` : ""}.`);
+      SF.people = []; $("#s-ate").value = ""; renderPeople();
     }
   } finally { btn.disabled = false; }
 });
