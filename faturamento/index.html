@@ -241,7 +241,8 @@ body{margin:0}
         <div class="fld"><label for="s-funcao">Função</label><select id="s-funcao"><option>OPERADOR</option><option>CONFERENTE</option><option>AUXILIAR</option></select></div>
         <div class="fld"><label for="s-periodo">Período</label><select id="s-periodo"><option>07x19</option><option>19x07</option><option>07x13</option><option>13x19</option><option>19x01</option><option>01x07</option><option>07x01</option></select></div>
         <div class="fld"><label for="s-dia">Tipo de dia</label><select id="s-dia"><option>Normal</option><option>Domingo</option><option>Feriado</option></select></div>
-        <div class="fld"><label for="s-desc">Serviço</label><input id="s-desc" list="dl-desc" placeholder="Ex.: Descarga Bobinas"></div>
+        <div class="fld"><label for="s-desc">Serviço</label><input id="s-desc" list="dl-desc" placeholder="Ex.: Descarga Bobinas">
+          <label class="row" id="s-ton-lbl" hidden style="text-transform:none;letter-spacing:0;font-family:var(--font-body);font-size:12.5px;margin-top:4px"><input type="checkbox" id="s-ton"> <span>Entra na tonelagem do navio</span></label></div>
         <div class="fld"><label for="s-valor">Valor cobrado (cada)</label><input type="number" step="0.01" id="s-valor"></div>
         <div class="fld"><label for="s-custo">Pagar ao prestador (cada)</label><input type="number" step="0.01" id="s-custo"></div>
         <div class="fld"><label for="s-fat">Faturamento</label><select id="s-fat"><option>A FATURAR</option><option>FATURADO</option></select></div>
@@ -510,7 +511,7 @@ const digits = s => String(s || "").replace(/\D/g, "");
 const fmtCnpj = s => { const d = digits(s); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : s || ""; };
 // Navio por tonelagem: sem "servicosTon", todos os serviços dele entram na tonelagem.
 // Com "servicosTon" (navio misto), só esses tipos de serviço; os demais são cobrados por diária pela tabela.
-const normServ = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase().replace(/\s+/g, " ");
+const normServ = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim(); // ignora acento, hífen, ponto e espaços extras
 function tonSet(){
   const r = new Map();
   for (const n of Object.values(naviosCfg())) if (n.modalidade === "tonelagem") r.set(n.nome, Array.isArray(n.servicosTon) && n.servicosTon.length ? new Set(n.servicosTon.map(normServ)) : null);
@@ -925,7 +926,14 @@ $("#s-csv").addEventListener("click", async () => {
 
 // formulário
 function autoDia(){ const d = $("#s-data").value; if (!d) return; const sel = $("#s-dia"); if (sel.value === "Feriado") return; sel.value = parse(d).getDay() === 0 ? "Domingo" : "Normal"; }
-function autoPreco(){ const p = preco($("#s-funcao").value, $("#s-periodo").value, $("#s-dia").value); const ton = isTon($("#s-navio").value.trim().toUpperCase(), $("#s-desc").value);
+// Navio misto: a caixa "Entra na tonelagem" mostra (e permite mudar) se o serviço digitado é da tonelagem
+const formNavio = () => $("#s-navio").value.trim().toUpperCase();
+const cfgNavio = nome => Object.entries(naviosCfg()).find(([, v]) => v.nome === nome) || [null, null];
+function syncTon(){ const T = tonSet(), nome = formNavio(), lbl = $("#s-ton-lbl"), misto = T.misto(nome);
+  lbl.hidden = !misto; $("#s-ton").checked = T.has(nome, $("#s-desc").value);
+  if (misto) lbl.querySelector("span").textContent = `Entra na tonelagem do navio (hoje: ${(cfgNavio(nome)[1]?.servicosTon || []).join(", ")})`; }
+function formTon(){ const T = tonSet(), nome = formNavio(); if (!T.navio(nome)) return false; if (!T.misto(nome)) return true; return $("#s-ton").checked; }
+function autoPreco(){ const p = preco($("#s-funcao").value, $("#s-periodo").value, $("#s-dia").value); const ton = formTon();
   $("#s-valor").value = ton ? 0 : p ? p.valor : ""; $("#s-custo").value = p ? p.custo : ""; preview(); }
 // Dias de "de" até "ate" (inclusive); sem "ate" só o próprio dia
 const MAX_DIAS = 62;
@@ -936,7 +944,7 @@ function diasEntre(de, ate, pularDom){ if (!de) return []; if (!ate || ate <= de
 // quando a original estava no preço da tabela; valor digitado à mão é mantido
 function paraDia(src, d){
   const dia = src.dia === "Feriado" && d === src.data ? "Feriado" : parse(d).getDay() === 0 ? "Domingo" : "Normal";
-  const ton = isTon(src.navio, src.descricao);
+  const ton = src.ton ?? isTon(src.navio, src.descricao);
   const tOrig = preco(src.funcao, src.periodo, src.dia || "Normal"), tNovo = preco(src.funcao, src.periodo, dia);
   const usaTab = tOrig && tNovo && (ton || +src.valor === tOrig.valor) && +src.custo === tOrig.custo;
   const it = {data:d, navio:src.navio, terminal:src.terminal, requisitante:src.requisitante, funcao:src.funcao, periodo:src.periodo, dia, descricao:src.descricao,
@@ -945,20 +953,20 @@ function paraDia(src, d){
   if (it.pag === "PAGO") it.pagoEm = fridayOf(d);
   return it; }
 function formDias(){ return SF.editing ? [$("#s-data").value] : diasEntre($("#s-data").value, $("#s-ate").value); }
-function preview(){ const np = SF.editing ? 1 : SF.people.length + ($("#s-pessoa").value.trim() ? 1 : 0); const ton = isTon($("#s-navio").value.trim().toUpperCase(), $("#s-desc").value);
+function preview(){ const np = SF.editing ? 1 : SF.people.length + ($("#s-pessoa").value.trim() ? 1 : 0); const ton = formTon();
   const v = +$("#s-valor").value || 0, c = +$("#s-custo").value || 0;
   $("#s-valor").disabled = ton; $("#s-fat").disabled = ton;
   const dias = formDias(), nd = Math.max(1, dias.length), n = np * nd;
   let tv = v * n, tc = c * n;
-  if (nd > 1 && np){ const src = {navio:$("#s-navio").value.trim().toUpperCase(), descricao:$("#s-desc").value.trim(), funcao:$("#s-funcao").value, periodo:$("#s-periodo").value, dia:$("#s-dia").value, data:dias[0], valor:v, custo:c};
+  if (nd > 1 && np){ const src = {navio:$("#s-navio").value.trim().toUpperCase(), descricao:$("#s-desc").value.trim(), funcao:$("#s-funcao").value, periodo:$("#s-periodo").value, dia:$("#s-dia").value, data:dias[0], valor:v, custo:c, ton};
     const its = dias.map(d => paraDia(src, d)); tv = sum(its, x => x.valor) * np; tc = sum(its, x => x.custo) * np; }
   const ate = $("#s-ate").value, ateErr = !SF.editing && ate && $("#s-data").value && ate < $("#s-data").value;
   const qtd = nd > 1 ? `${n} diárias (${np} pessoa${np>1?"s":""} × ${nd} dias, ${fds(dias[0])} a ${fds(dias[nd-1])})` : `${n} diária${n>1?"s":""}`;
-  $("#s-preview").textContent = ateErr ? '"Repetir até" é antes da data: será lançado só um dia.' : n ? `${qtd}: ${ton ? "navio por tonelagem (cobrança no final do navio)" : "cobrar " + R(tv)} · pagar ${R(tc)}${nd > 1 ? "" : " · paga na sexta " + fd(fridayOf($("#s-data").value || today()))}` : (ton ? "Navio por tonelagem: só o valor a pagar ao prestador é lançado." : !v && !c ? "Sem preço na tabela para essa combinação; digite os valores." : ""); }
+  $("#s-preview").textContent = ateErr ? '"Repetir até" é antes da data: será lançado só um dia.' : n ? `${qtd}: ${ton ? "serviço da tonelagem (cobrado no final do navio)" : "cobrar " + R(tv)} · pagar ${R(tc)}${nd > 1 ? "" : " · paga na sexta " + fd(fridayOf($("#s-data").value || today()))}` : (ton ? "Serviço da tonelagem: só o valor a pagar ao prestador é lançado." : !v && !c ? "Sem preço na tabela para essa combinação; digite os valores." : ""); }
 $("#s-ate").addEventListener("change", preview);
 $("#s-data").addEventListener("change", () => { autoDia(); autoPreco(); });
-$("#s-navio").addEventListener("change", () => { if (!SF.editing) autoPreco(); else preview(); });
-$("#s-desc").addEventListener("change", () => { if (!SF.editing) autoPreco(); else preview(); });
+["input","change"].forEach(ev => ["#s-navio","#s-desc"].forEach(s => $(s).addEventListener(ev, () => { syncTon(); if (!SF.editing) autoPreco(); else preview(); })));
+$("#s-ton").addEventListener("change", () => { const p = preco($("#s-funcao").value, $("#s-periodo").value, $("#s-dia").value); $("#s-valor").value = formTon() ? 0 : p ? p.valor : ""; preview(); });
 ["#s-funcao","#s-periodo","#s-dia"].forEach(s => $(s).addEventListener("change", autoPreco));
 ["#s-valor","#s-custo"].forEach(s => $(s).addEventListener("input", preview));
 function renderPeople(){ const box = $("#s-people"), inp = $("#s-pessoa");
@@ -977,7 +985,7 @@ function startEdit(it){ if (!it) return; SF.editing = it; $("#s-ate-fld").hidden
   $("#s-data").value = it.data; $("#s-navio").value = it.navio || ""; $("#s-terminal").value = it.terminal || ""; $("#s-req").value = it.requisitante || "";
   $("#s-funcao").value = it.funcao; $("#s-periodo").value = it.periodo; $("#s-dia").value = it.dia || "Normal"; $("#s-desc").value = it.descricao || "";
   $("#s-valor").value = it.valor; $("#s-custo").value = it.custo; $("#s-fat").value = it.fat || "A FATURAR"; $("#s-pag").value = it.pag || "A PAGAR";
-  SF.people = [it.nome]; renderPeople();
+  SF.people = [it.nome]; syncTon(); renderPeople();
   $("#s-form-title").textContent = `Editando lançamento de ${it.nome} em ${fd(it.data)}`; $("#s-submit").textContent = "Salvar alterações"; $("#s-cancel").hidden = false;
   $("#s-form").scrollIntoView({behavior:"smooth", block:"start"}); }
 function endEdit(){ SF.editing = null; $("#s-ate-fld").hidden = false; SF.people = []; renderPeople(); $("#s-form-title").textContent = "Novo lançamento"; $("#s-submit").textContent = "Lançar"; $("#s-cancel").hidden = true; $("#s-pag").value = "A PAGAR"; $("#s-fat").value = "A FATURAR"; }
@@ -990,7 +998,21 @@ $("#s-form").addEventListener("submit", async e => {
     funcao:$("#s-funcao").value, periodo:$("#s-periodo").value, dia:$("#s-dia").value, descricao:$("#s-desc").value.trim(),
     valor:+$("#s-valor").value || 0, custo:+$("#s-custo").value || 0, fat:$("#s-fat").value, pag:$("#s-pag").value };
   if (base.pag === "PAGO") base.pagoEm = fridayOf(base.data);
-  if (isTon(base.navio, base.descricao)) base.valor = 0;
+  const tonForm = formTon(), T = tonSet();
+  if (T.misto(base.navio) && tonForm !== T.has(base.navio, base.descricao)){
+    // Mudou a caixa "Entra na tonelagem": atualiza a lista de serviços da tonelagem do navio
+    if (!base.descricao){ toast("Preencha o serviço para dizer se ele entra na tonelagem."); $("#s-desc").focus(); return; }
+    const [key, c] = cfgNavio(base.navio); let lista = [...(c.servicosTon || [])];
+    lista = tonForm ? [...lista, base.descricao] : lista.filter(x => normServ(x) !== normServ(base.descricao));
+    if (!lista.length){ toast("É o único serviço da tonelagem deste navio. Para tirar, mude o navio para Por diária em Navios e faturas."); return; }
+    await merge("config", "navios", {items:{[key]:{servicosTon:lista}}});
+    if (!tonForm){ // lançamentos já feitos desse serviço saem da tonelagem: voltam ao preço da tabela
+      const porValor = {}; for (const s of allServ().filter(s => s.navio === base.navio && normServ(s.descricao) === normServ(base.descricao) && !+s.valor)){
+        const p = preco(s.funcao, s.periodo, s.dia || "Normal"); if (p && p.valor) (porValor[p.valor] ||= []).push(s); }
+      for (const [v, its] of Object.entries(porValor)) await patchServ(its, {valor:+v}); }
+    toast(tonForm ? `${base.descricao} agora entra na tonelagem do ${base.navio}.` : `${base.descricao} agora é cobrado por diária no ${base.navio}.`);
+  }
+  if (tonForm) base.valor = 0;
   const btn = $("#s-submit"); btn.disabled = true;
   try {
     if (SF.editing){
