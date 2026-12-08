@@ -99,6 +99,7 @@ th{font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-s
 tbody tr:hover{background:var(--surface-2)}
 tfoot td{font-weight:600;background:var(--surface-2);border-bottom:0}
 tr.clickable{cursor:pointer}
+tr.editando,tr.editando:hover{background:var(--accent-soft)}
 td.act{white-space:nowrap;text-align:right}
 th.sortable{cursor:pointer;user-select:none}
 th.sortable:hover,th.sortable.on{color:var(--ink)}
@@ -400,7 +401,7 @@ body{margin:0}
     </div>
     <div class="kpis" id="c-kpis"></div>
     <div class="panel">
-      <h3>Novo movimento</h3>
+      <h3 id="c-form-title">Novo movimento</h3>
       <form class="f" id="c-form" autocomplete="off">
         <div class="fld"><label for="c-data">Data</label><input type="date" id="c-data" required></div>
         <div class="fld" style="grid-column:span 2"><label for="c-desc">Descrição</label><input id="c-desc" required placeholder="Ex.: Contabilidade"></div>
@@ -408,7 +409,7 @@ body{margin:0}
         <div class="fld"><label for="c-dir">Movimento</label><select id="c-dir"><option value="saida">Saída</option><option value="entrada">Entrada</option></select></div>
         <div class="fld"><label for="c-valor">Valor</label><input type="number" step="0.01" min="0" id="c-valor" required></div>
         <div class="fld" style="grid-column:span 2"><label for="c-obs">Observação</label><input id="c-obs"></div>
-        <div class="fld"><button class="btn pri" type="submit">Lançar</button></div>
+        <div class="fld row"><button class="btn pri" type="submit" id="c-submit">Lançar</button><button class="btn" type="button" id="c-cancel" hidden>Cancelar</button></div>
       </form>
     </div>
     <div class="filters">
@@ -470,8 +471,8 @@ body{margin:0}
         <div class="fld" style="grid-column:span 2"><label for="tm-lgr">Rua</label><input id="tm-lgr"></div>
         <div class="fld"><label for="tm-nro">Número</label><input id="tm-nro"></div>
         <div class="fld"><label for="tm-bairro">Bairro</label><input id="tm-bairro"></div>
-        <div class="fld"><button class="btn" type="submit">Salvar cliente</button></div>
-        <span class="hint" style="grid-column:1/-1">O endereço é obrigatório quando o ISS é retido pelo cliente. Para alterar um cliente, salve de novo com o mesmo CNPJ.</span>
+        <div class="fld row"><button class="btn" type="submit" id="tm-submit">Salvar cliente</button><button class="btn" type="button" id="tm-cancel" hidden>Cancelar</button></div>
+        <span class="hint" style="grid-column:1/-1">O endereço é obrigatório quando o ISS é retido pelo cliente. Para alterar um cliente, clique em Editar na lista abaixo.</span>
       </form>
       <div id="tm-list"></div>
     </div>
@@ -1541,9 +1542,9 @@ function openNavio(nome, refresh){
       <div class="tbl-wrap"><table><thead><tr><th>Função / período</th><th class="n">Qtd</th><th class="n">Cobrado</th><th class="n">Custo</th></tr></thead><tbody>${Object.entries(porFunc).sort((a,b)=>b[1].v-a[1].v).map(([k,o]) => `<tr><td>${esc(k)}</td><td class="n">${o.q}</td><td class="n">${R(o.v)}</td><td class="n">${R(o.c)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nenhum serviço lançado para este navio.</td></tr>`}</tbody></table></div>
       <p style="margin-top:8px"><a href="#servicos" id="nv-ver">Ver lançamentos deste navio</a></p>
     </div>`;
-  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor","rl-de","rl-ate","rl-serv","rl-comp","nf-parte","cu-parte"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
+  if (refresh){ $("#dlg-t").textContent = nome; if (!$("#dlg").open) $("#dlg").showModal(); const keep = ["fe-nf","fe-data","fe-valor","nf-num","nf-data","nf-valor","nf-comp","nf-desc","nf-tom","cu-data","cu-desc","cu-valor","rl-de","rl-ate","rl-serv","rl-comp","nf-parte","cu-parte"].map(id => [id, $("#" + id)?.dataset.dirty ? $("#" + id).value : null]); $("#dlg-b").innerHTML = body; keep.forEach(([id,v]) => { const el = $("#" + id); if (v != null && el){ el.value = v; el.dataset.dirty = "1"; } }); }
   else showDialog(nome, body);
-  $$("#nf-form input, #nf-form textarea, #nf-form select, #cu-form input, #rl-form input, #rl-form select").forEach(el => el.addEventListener("input", () => el.dataset.dirty = "1"));
+  $$("#fe-nf, #fe-data, #fe-valor, #nf-form input, #nf-form textarea, #nf-form select, #cu-form input, #rl-form input, #rl-form select").forEach(el => el.addEventListener("input", () => el.dataset.dirty = "1"));
   bindRelForm(n);
   $("#nv-ver").onclick = () => { $("#dlg").close(); S.fMesInit = true; $("#f-mes").value = ""; setOpts("#f-navio", [["",""],[nome,nome]]); $("#f-navio").value = nome; };
   const togTon = () => $$("#mod-form [data-ton]").forEach(el => el.hidden = $("#mod-tipo").value !== "tonelagem");
@@ -1943,7 +1944,8 @@ function fatRow(f){
   let acts = "";
   if ((st === "emitida" || st === "teste") && f.chave) acts += b("mail", f.enviadoEm ? "Reenviar e-mail" : "Enviar faturamento", f.enviadoEm ? "" : "pri");
   if (st === "emitida" || st === "teste") acts += (f.chave ? `<a class="btn sm" href="https://www.nfse.gov.br/ConsultaPublica/?tpc=1&amp;chave=${esc(f.chave)}" target="_blank" rel="noopener">Ver nota</a>` + b("pdf", "PDF") : "") + (st === "emitida" ? (f.recebido ? b("unrec", "Reabrir") : b("rec", "Recebi")) : "") + (f.chave ? b("cancel", "Cancelar NFS-e", "danger") : "");
-  else if (st === "manual") acts += (f.recebido ? b("unrec", "Reabrir") : b("rec", "Recebi")) + b("del", "Excluir", "danger");
+  else if (st === "manual") acts += b("edit", "Editar") + (f.recebido ? b("unrec", "Reabrir") : b("rec", "Recebi")) + b("del", "Excluir", "danger");
+  if (st === "manual" && S.fatEdit === f.id) return `<tr class="editando"><td><input id="fe-nf" value="${esc(f.nf)}" aria-label="Número da nota" style="min-width:80px"></td><td><input type="date" id="fe-data" value="${esc(f.data)}" aria-label="Data"></td><td>${esc(f.tomador?.nome || "")}</td><td class="n"><input type="number" step="0.01" min="0" id="fe-valor" value="${+f.valor || 0}" aria-label="Valor" style="min-width:100px;text-align:right"></td><td></td><td class="act">${b("editok", "Salvar", "pri")}${b("editx", "Cancelar")}</td></tr>`;
   else if (st === "erro" || st === "verificar") acts += b("retry", st === "erro" ? "Tentar de novo" : "Verificar emissão") + b("del", "Descartar", "danger");
   else if (st === "cancelada") acts += b("del", "Remover da lista", "danger");
   return `<tr><td>${esc(f.nf) || '<span class="muted">–</span>'}${f.chave ? `<div class="hint mono" title="Chave de acesso">${esc(f.chave.slice(0,10))}…</div>` : ""}</td><td class="num">${fd(f.data)}</td><td>${esc(f.tomador?.nome || "")}</td><td class="n">${R(f.valor)}</td>
@@ -2048,6 +2050,12 @@ async function fatAction(act, fid, n, key, serv, btn){
     if ($("#nf-caixa")?.checked) await addCaixa({data:d, descricao:"Rec. " + n.nome, entrada:+f.valor, saida:0, tipo:"Recebido", obs:f.nf ? "NF " + f.nf : ""});
     toast("Recebimento registrado."); }
   if (act === "mail"){ if (!emissorOk()){ toast("Emissor do PC não conectado."); return; } abrirEnvio(n, key, f, relOpcoes()); return; }
+  if (act === "edit" || act === "editx"){ S.fatEdit = act === "edit" ? fid : null; ["fe-nf","fe-data","fe-valor"].forEach(id => { const el = $("#" + id); if (el) delete el.dataset.dirty; });
+    openNavio(n.nome, true); if (S.fatEdit) setTimeout(() => $("#fe-nf")?.focus(), 50); return; }
+  if (act === "editok"){ const nf = $("#fe-nf").value.trim(), data = $("#fe-data").value, valor = +$("#fe-valor").value;
+    if (!data || !(valor > 0)){ toast("Preencha a data e um valor maior que zero."); return; }
+    btn.disabled = true; await upd({nf:nf || null, data, valor}); S.fatEdit = null;
+    toast(f.recebido && +f.valor !== valor ? "Nota alterada. Ela já estava recebida: ajuste o valor no Caixa também." : "Nota alterada."); openNavio(n.nome, true); return; }
   if (act === "unrec"){ await upd({recebido:false, recebidoEm:null}); toast("Nota reaberta. Se lançou no caixa, ajuste lá também."); }
   if (act === "del"){ if (arm("Confirmar")) return; await upd(null); toast("Removida da lista."); }
   if (act === "retry"){ if (!emissorOk()){ toast("Emissor do PC não conectado."); return; } if (!f.pedido){ toast("Pedido original não encontrado. Descarte e emita de novo."); return; }
@@ -2091,14 +2099,32 @@ function rCaixa(){
     ["Distribuição Luan", R(byT("Distribuição Luan")), "acumulado"],
   ].map(([l,v,s]) => `<div class="kpi"><div class="lbl">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
   $("#c-table").innerHTML = rows.length ? `<table><thead><tr><th>Data</th><th>Descrição</th><th>Tipo</th><th>Obs.</th><th class="n">Entrada</th><th class="n">Saída</th><th class="n">Saldo</th><th></th></tr></thead><tbody>${
-    rows.map(c => `<tr><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}</td><td><span class="chip ${c.tipo === "Recebido" ? "good" : c.tipo?.startsWith("Distribui") ? "info" : "mute"}">${esc(c.tipo)}</span></td><td class="muted">${esc(c.obs)}</td><td class="n" style="color:var(--good)">${c.entrada ? R(c.entrada) : ""}</td><td class="n" style="color:var(--bad)">${c.saida ? R(c.saida) : ""}</td><td class="n">${R(c.saldo)}</td><td class="act"><button class="btn sm danger" data-cdel="${c.ano}:${c.id}">Excluir</button></td></tr>`).join("")}</tbody></table>`
+    rows.map(c => `<tr${CX.edit && CX.edit.id === c.id ? ' class="editando"' : ""}><td class="num">${fd(c.data)}</td><td>${esc(c.descricao)}</td><td><span class="chip ${c.tipo === "Recebido" ? "good" : c.tipo?.startsWith("Distribui") ? "info" : "mute"}">${esc(c.tipo)}</span></td><td class="muted">${esc(c.obs)}</td><td class="n" style="color:var(--good)">${c.entrada ? R(c.entrada) : ""}</td><td class="n" style="color:var(--bad)">${c.saida ? R(c.saida) : ""}</td><td class="n">${R(c.saldo)}</td><td class="act"><button class="btn sm" data-cedit="${c.ano}:${c.id}">Editar</button> <button class="btn sm danger" data-cdel="${c.ano}:${c.id}">Excluir</button></td></tr>`).join("")}</tbody></table>`
     : `<div class="empty">Nenhum movimento neste filtro.</div>`;
 }
 ["#c-fmes","#c-ftipo"].forEach(s => $(s).addEventListener("change", rCaixa));
+const CX = {edit:null}; // movimento do caixa em edição {ano, id, ...}
+function cxFimEdicao(){ CX.edit = null; $("#c-form-title").textContent = "Novo movimento"; $("#c-submit").textContent = "Lançar"; $("#c-cancel").hidden = true;
+  ["#c-desc","#c-valor","#c-obs"].forEach(s => $(s).value = ""); $$("#c-table tr.editando").forEach(t => t.classList.remove("editando")); }
+$("#c-cancel").addEventListener("click", cxFimEdicao);
 $("#c-form").addEventListener("submit", async e => { e.preventDefault(); if (!canWrite) return;
   const v = +$("#c-valor").value, ent = $("#c-dir").value === "entrada";
-  await addCaixa({data:$("#c-data").value, descricao:$("#c-desc").value.trim(), tipo:$("#c-tipo").value.trim(), entrada:ent ? v : 0, saida:ent ? 0 : v, obs:$("#c-obs").value.trim()});
-  ["#c-desc","#c-valor","#c-obs"].forEach(s => $(s).value = ""); toast("Movimento lançado."); });
+  const novo = {data:$("#c-data").value, descricao:$("#c-desc").value.trim(), tipo:$("#c-tipo").value.trim(), entrada:ent ? v : 0, saida:ent ? 0 : v, obs:$("#c-obs").value.trim()};
+  const btn = $("#c-submit"); btn.disabled = true;
+  try {
+    if (CX.edit){ const {ano, id} = CX.edit, anoNovo = novo.data.slice(0,4);
+      if (anoNovo === ano) await merge("caixa", ano, {items:{[id]:{...novo, obs:novo.obs || null}}});
+      else { const {ano:_a, id:_i, saldo:_s, ...resto} = CX.edit; await merge("caixa", anoNovo, {items:{[id]:clean({...resto, ...novo})}}, {ano:anoNovo}); await merge("caixa", ano, {items:{[id]: null}}); }
+      cxFimEdicao(); toast("Movimento atualizado.");
+    } else { await addCaixa(novo); ["#c-desc","#c-valor","#c-obs"].forEach(s => $(s).value = ""); toast("Movimento lançado."); }
+  } finally { btn.disabled = false; } });
+$("#c-table").addEventListener("click", e => { const k = e.target.dataset.cedit; if (!k) return; const [ano, id] = k.split(":");
+  const c = allCaixa().find(x => x.ano === ano && x.id === id); if (!c) return; CX.edit = c;
+  $("#c-data").value = c.data; $("#c-desc").value = c.descricao || ""; $("#c-tipo").value = c.tipo || ""; $("#c-dir").value = +c.entrada ? "entrada" : "saida";
+  $("#c-valor").value = +c.entrada || +c.saida || 0; $("#c-obs").value = c.obs || "";
+  $("#c-form-title").textContent = `Editando movimento de ${fd(c.data)}`; $("#c-submit").textContent = "Salvar alteração"; $("#c-cancel").hidden = false;
+  $$("#c-table tr.editando").forEach(t => t.classList.remove("editando")); e.target.closest("tr").classList.add("editando");
+  $("#c-form").scrollIntoView({behavior:"smooth", block:"start"}); $("#c-desc").focus({preventScroll:true}); });
 $("#c-table").addEventListener("click", async e => { const k = e.target.dataset.cdel; if (!k) return; const b = e.target;
   if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Confirmar"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Excluir"; }, 3000); return; }
   const [ano, id] = k.split(":"); await merge("caixa", ano, {items:{[id]: null}}); toast("Movimento excluído."); });
@@ -2134,7 +2160,7 @@ function rCadastros(){
     for (const [k, val] of Object.entries(v)) $("#fx-" + k).value = val ?? "";
   }
   const tms = Object.entries(tomadores());
-  $("#tm-list").innerHTML = tms.length ? `<div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>CNPJ</th><th>E-mail</th><th></th></tr></thead><tbody>${tms.map(([k,t]) => `<tr><td>${esc(t.nome)}</td><td class="mono">${fmtCnpj(t.cnpj)}</td><td>${esc(t.email)}</td><td class="act"><button class="btn sm danger" data-tmdel="${k}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
+  $("#tm-list").innerHTML = tms.length ? `<div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>CNPJ</th><th>E-mail</th><th></th></tr></thead><tbody>${tms.map(([k,t]) => `<tr><td>${esc(t.nome)}</td><td class="mono">${fmtCnpj(t.cnpj)}</td><td>${esc(t.email)}</td><td class="act"><button class="btn sm" data-tmedit="${k}">Editar</button> <button class="btn sm danger" data-tmdel="${k}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
     : `<p class="muted">Cadastre o cliente que recebe as notas (ex.: Seatrade) com CNPJ e razão social.</p>`;
 }
 $("#fx-form").addEventListener("submit", async e => { e.preventDefault(); if (!canWrite) return;
@@ -2147,8 +2173,19 @@ $("#tm-form").addEventListener("submit", async e => { e.preventDefault(); if (!c
   const v = s => $(s).value.trim();
   const end = {CEP:digits(v("#tm-cep")), cMun:digits(v("#tm-cmun")), xLgr:v("#tm-lgr"), nro:v("#tm-nro"), xBairro:v("#tm-bairro")};
   if (end.CEP && (end.CEP.length !== 8 || end.cMun.length !== 7 || !end.xLgr || !end.xBairro)){ toast("Endereço incompleto: CEP (8 dígitos), código IBGE (7 dígitos), rua e bairro."); return; }
-  await merge("config", "fiscal", {tomadores:{["c" + cnpj]:{cnpj, nome:v("#tm-nome"), email:v("#tm-email"), end:end.CEP ? end : null}}}, {});
-  ["#tm-cnpj","#tm-nome","#tm-email","#tm-cep","#tm-cmun","#tm-lgr","#tm-nro","#tm-bairro"].forEach(s => $(s).value = ""); toast("Cliente salvo."); });
+  const novoK = "c" + cnpj, velho = TM.edit && TM.edit !== novoK ? TM.edit : null; const editando = !!TM.edit;
+  // Editando: mantém os outros dados do cliente (ex.: e-mails do faturamento); CNPJ trocado move o cadastro
+  const antes = velho ? (tomadores()[velho] || {}) : {};
+  await merge("config", "fiscal", {tomadores:{[novoK]:{...antes, cnpj, nome:v("#tm-nome"), email:v("#tm-email"), end:end.CEP ? end : null}, ...(velho ? {[velho]:null} : {})}}, {});
+  tmFimEdicao(); toast(editando ? "Cliente atualizado." : "Cliente salvo."); });
+const TM = {edit:null}; // cliente em edição (chave)
+const TM_CAMPOS = ["#tm-cnpj","#tm-nome","#tm-email","#tm-cep","#tm-cmun","#tm-lgr","#tm-nro","#tm-bairro"];
+function tmFimEdicao(){ TM.edit = null; TM_CAMPOS.forEach(s => $(s).value = ""); $("#tm-submit").textContent = "Salvar cliente"; $("#tm-cancel").hidden = true; }
+$("#tm-cancel").addEventListener("click", tmFimEdicao);
+$("#tm-list").addEventListener("click", e => { const k = e.target.dataset.tmedit; if (!k) return; const t = tomadores()[k]; if (!t) return; TM.edit = k; const en = t.end || {};
+  $("#tm-cnpj").value = fmtCnpj(t.cnpj); $("#tm-nome").value = t.nome || ""; $("#tm-email").value = t.email || ""; $("#tm-cep").value = en.CEP || ""; $("#tm-cmun").value = en.cMun || "";
+  $("#tm-lgr").value = en.xLgr || ""; $("#tm-nro").value = en.nro || ""; $("#tm-bairro").value = en.xBairro || "";
+  $("#tm-submit").textContent = "Salvar alteração"; $("#tm-cancel").hidden = false; $("#tm-form").scrollIntoView({behavior:"smooth", block:"start"}); $("#tm-nome").focus({preventScroll:true}); });
 $("#tm-list").addEventListener("click", async e => { const k = e.target.dataset.tmdel; if (!k) return; const b = e.target;
   if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Confirmar"; return; }
   await merge("config", "fiscal", {tomadores:{[k]: null}}); toast("Cliente removido."); });
@@ -2167,7 +2204,7 @@ $("#imp-form").addEventListener("submit", async e => { e.preventDefault(); await
 /* ---------- diálogo / somente leitura ---------- */
 function showDialog(t, html){ $("#dlg-t").textContent = t; $("#dlg-b").innerHTML = html; const d = $("#dlg"); if (!d.open) d.showModal(); }
 $("#dlg-x").addEventListener("click", () => $("#dlg").close());
-$("#dlg").addEventListener("close", () => { S.dlgNavio = null; });
+$("#dlg").addEventListener("close", () => { S.dlgNavio = null; S.fatEdit = null; });
 function applyRO(){ if (canWrite) return; $$("form button[type=submit], #pg-pay").forEach(b => b.disabled = true);
   if (!$(".ro-note")){ const n = document.createElement("div"); n.className = "ro-note"; n.textContent = "Você está vendo os dados em modo leitura. Peça acesso de edição para lançar ou alterar."; $("#app").prepend(n); } }
 
