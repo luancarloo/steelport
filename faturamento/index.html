@@ -4,11 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>4Sides Faturamento</title>
-<meta name="theme-color" content="#0b6787">
+<meta name="theme-color" content="#ffffff">
 <script>/* tema salvo neste navegador (padrão: claro) */ try { document.documentElement.dataset.theme = localStorage.getItem("fat_tema") || "light"; } catch (e) { document.documentElement.dataset.theme = "light"; }</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icone.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="4Sides">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
@@ -96,6 +100,10 @@ tbody tr:hover{background:var(--surface-2)}
 tfoot td{font-weight:600;background:var(--surface-2);border-bottom:0}
 tr.clickable{cursor:pointer}
 td.act{white-space:nowrap;text-align:right}
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover,th.sortable.on{color:var(--ink)}
+th .ord{margin-left:4px;font-size:9px;opacity:.45}
+th.sortable.on .ord{opacity:1;color:var(--accent)}
 .empty{padding:28px;text-align:center;color:var(--muted)}
 
 .chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
@@ -145,7 +153,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:0;width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 40px)}
 dialog::backdrop{background:rgba(5,15,25,.45)}
 .dlg-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:1}
-.dlg-b{padding:16px;display:grid;gap:16px}
+.dlg-b{padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.dlg-b > *{min-width:0}
 
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-weight:500;z-index:50;max-width:calc(100vw - 32px)}
 .loading{padding:40px;text-align:center;color:var(--muted)}
@@ -155,6 +164,70 @@ dialog::backdrop{background:rgba(5,15,25,.45)}
   .person .det{padding-left:12px}
   .person summary{grid-template-columns:24px 1fr auto}
   .person summary .cnt{display:none}
+}
+/* Ícones das abas: só aparecem no celular */
+nav.tabs svg{display:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs .c,.so-mob{display:none}
+@media (max-width:760px){
+  /* App no celular: abas viram barra fixa embaixo, cabeçalho compacto */
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+  .top-in{gap:8px 10px;padding-block:8px}
+  .brand span,#who-nome{display:none}
+  .tema-sel{margin-right:4px;max-width:92px}
+  nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--surface);border-top:1px solid var(--line);flex:none;gap:0;justify-content:space-around;
+    padding:4px max(4px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px));box-shadow:0 -2px 12px rgba(0,0,0,.06)}
+  nav.tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;font-size:10.5px;border-radius:8px;min-width:0}
+  nav.tabs a[aria-current="page"]{background:none;color:var(--accent)}
+  nav.tabs a[aria-current="page"] svg{background:var(--accent-soft);border-radius:12px;padding:2px 10px;width:42px}
+  nav.tabs svg{display:block}
+  nav.tabs a:has(.c) .l{display:none}
+  nav.tabs .c{display:inline}
+  main{padding-block:14px 24px;gap:14px}
+  section.view{gap:14px}
+  .panel{padding:12px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .kpi{padding:10px 12px}
+  .kpi .v{font-size:19px}
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  form.f{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* 16px evita o zoom automático do iPhone ao tocar no campo */
+  input,select,textarea{font-size:16px;padding:9px 10px}
+  .btn{padding:9px 14px}
+  .btn.sm{padding:6px 10px;font-size:13px}
+  dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;border:0}
+  .dlg-h{padding-top:calc(12px + env(safe-area-inset-top,0px))}
+  .dlg-b{padding:12px 12px calc(24px + env(safe-area-inset-bottom,0px))}
+  #toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+  .so-mob{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+  .so-mob select{width:auto;padding:5px 8px;font-size:14px}
+  /* Serviços em cartões */
+  #s-table{border:0;background:none;overflow:visible}
+  #s-table table,#s-table tbody{display:block}
+  #s-table thead{display:none}
+  #s-table tbody tr{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+  #s-table td{border:0;padding:0;font-size:13px}
+  #s-table tbody tr{grid-template-columns:auto 1fr 1fr}
+  #s-table td[data-l]{display:block;min-width:0;overflow-wrap:anywhere;padding:3px 0}
+  #s-table tbody td.n{text-align:left}
+  #s-table td[data-l]:nth-child(n+5):nth-child(odd){grid-column:2}
+  #s-table td[data-l]:nth-child(n+5):nth-child(even){grid-column:3}
+  #s-table td[data-l]::before{content:attr(data-l);display:block;color:var(--muted);font-size:10.5px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.05em}
+  #s-table td.sel{grid-row:1 / span 2;padding-top:2px}
+  #s-table td.c-nome{grid-column:2;grid-row:1;font-weight:600;font-size:15px;display:block}
+  #s-table td.c-data{grid-column:3;grid-row:1;display:block;color:var(--muted)}
+  #s-table td.c-navio{grid-column:2 / 4;grid-row:2;display:block;color:var(--muted);margin-bottom:4px}
+  #s-table td.c-nome::before,#s-table td.c-data::before,#s-table td.c-navio::before{content:none}
+  #s-table td.act{grid-column:1 / 4;text-align:left;margin-top:6px;display:flex;gap:8px}
+  #s-table td.act .btn{flex:1}
+  #s-table tfoot{display:block}
+  #s-table tfoot tr{display:flex;flex-wrap:wrap;gap:4px 14px;padding:10px 12px;background:var(--surface-2);border-radius:10px}
+  #s-table tfoot td{background:none;padding:0}
+  #s-table tfoot td:empty{display:none}
+  #s-bulk{gap:6px}
+  #s-bulk > span[style]{display:none}
+  .vhead h2{font-size:20px}
+  .chip{white-space:normal}
+  #s-table .chip,.person .chip{white-space:nowrap}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 body{margin:0}
@@ -192,13 +265,14 @@ body{margin:0}
   <div class="top-in">
     <div class="brand"><b>4SIDES</b><span>operações portuárias</span></div>
     <nav class="tabs" id="tabs">
-      <a href="#painel">Painel</a>
-      <a href="#servicos">Serviços</a>
-      <a href="#pagamentos">Pagamentos de sexta</a>
-      <a href="#navios">Navios e faturas</a>
-      <a href="#caixa">Caixa</a>
-      <a href="#cadastros">Cadastros</a>
+      <a href="#painel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 7h6V4h-6z"/></svg><span class="l">Painel</span></a>
+      <a href="#servicos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h10M9 12h10M9 19h10M4 5h.01M4 12h.01M4 19h.01"/></svg><span class="l">Serviços</span></a>
+      <a href="#pagamentos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v12H3zM3 11h18M7 15h4"/></svg><span class="l">Pagamentos de sexta</span><span class="c">Sexta</span></a>
+      <a href="#navios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15l2 5h14l2-5zM6 15V9h12v6M12 9V4M9 6h6"/></svg><span class="l">Navios e faturas</span><span class="c">Navios</span></a>
+      <a href="#caixa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M17 7H9.5a3 3 0 000 6h5a3 3 0 010 6H6"/></svg><span class="l">Caixa</span></a>
+      <a href="#cadastros"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1a4 4 0 00-8 0v1M12 11a3 3 0 100-6 3 3 0 000 6zM20 19v-1a3 3 0 00-2-2.8M4 19v-1a3 3 0 012-2.8"/></svg><span class="l">Cadastros</span></a>
     </nav>
+    <button class="btn sm" type="button" id="instalar" hidden>Instalar app</button>
     <span class="sync" id="sync">conectando</span>
     <span class="who"><select id="tema" class="tema-sel" aria-label="Tema de cores"><option value="light">Claro</option><option value="grafite">Grafite</option><option value="areia">Areia</option><option value="oceano">Oceano</option><option value="verde">Verde</option><option value="dark">Escuro</option><option value="auto">Automático (Windows)</option></select><span id="who-nome"></span><button class="linkbtn" type="button" id="who-sair">Sair</button></span>
   </div>
@@ -273,6 +347,7 @@ body{margin:0}
       <button class="btn sm" data-bulk="apagar" disabled>Voltar para a pagar</button>
       <button class="btn sm" id="s-dup" disabled title="Copia as linhas selecionadas (a equipe) para outros dias">Duplicar para outros dias</button>
       <span style="flex:1"></span>
+      <label class="so-mob">Ordenar <select id="s-ord-mob" aria-label="Ordenar por"></select></label>
       <button class="btn sm" id="s-csv">Exportar CSV</button>
     </div>
     <div class="tbl-wrap" id="s-table"></div>
@@ -602,6 +677,22 @@ $("#lg-esqueci").addEventListener("click", async () => { if (!sb) return; const 
 $("#who-sair").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
 $("#tema").value = document.documentElement.dataset.theme || "light";
 $("#tema").addEventListener("change", e => { const t = e.target.value; document.documentElement.dataset.theme = t; try { localStorage.setItem("fat_tema", t); } catch {} });
+/* ---------- app instalável (celular e computador) ---------- */
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js", {scope:"./"}).catch(e => console.warn("sw", e));
+const instalado = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const ehIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let pedidoInstalar = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); pedidoInstalar = e; if (!instalado()) $("#instalar").hidden = false; });
+window.addEventListener("appinstalled", () => { $("#instalar").hidden = true; pedidoInstalar = null; toast("App instalado. Abra pelo ícone 4Sides."); });
+if (ehIOS && !instalado()) $("#instalar").hidden = false;
+$("#instalar").addEventListener("click", async () => {
+  if (pedidoInstalar){ pedidoInstalar.prompt(); const r = await pedidoInstalar.userChoice.catch(() => null); if (r?.outcome === "accepted") $("#instalar").hidden = true; pedidoInstalar = null; return; }
+  showDialog("Instalar no iPhone", `<ol style="margin:0;padding-left:20px;display:grid;gap:10px;line-height:1.5">
+    <li>Abra este endereço no <b>Safari</b>.</li>
+    <li>Toque no botão <b>Compartilhar</b> (quadrado com a seta para cima).</li>
+    <li>Role e toque em <b>Adicionar à Tela de Início</b>, depois em <b>Adicionar</b>.</li>
+    <li>Abra pelo ícone <b>4Sides</b> na tela inicial: o app abre em tela cheia, sem a barra do navegador.</li></ol>`);
+});
 
 let iniciado = false, canal = null;
 async function boot(){
@@ -822,7 +913,26 @@ function niceStep(x){ const p = Math.pow(10, Math.floor(Math.log10(x))); const n
 document.addEventListener("click", e => { const tr = e.target.closest("[data-navio]"); if (tr) openNavio(tr.dataset.navio); });
 
 /* ---------- SERVIÇOS ---------- */
-const SF = {limit:150, sel:new Set(), editing:null, people:[]};
+const SF = {limit:150, sel:new Set(), editing:null, people:[], ord:{k:"data", dir:-1}};
+// Ordenação da tabela de serviços (clique no título da coluna; clicar de novo inverte)
+const S_COLS = [["data","Data"],["navio","Navio"],["nome","Prestador"],["funcao","Função"],["periodo","Período"],["dia","Dia"],["terminal","Terminal"],["descricao","Serviço"],["valor","Cobrado","n"],["custo","Pagar","n"],["fat","Fatur."],["pag","Pagto."]];
+try { const o = JSON.parse(localStorage.getItem("fat_ord_serv") || "null"); if (o && S_COLS.some(c => c[0] === o.k)) SF.ord = {k:o.k, dir:o.dir > 0 ? 1 : -1}; } catch (e) {}
+function ordServ(T){
+  const {k, dir} = SF.ord; const txt = (a, b) => String(a || "").localeCompare(String(b || ""), "pt", {sensitivity:"base", numeric:true});
+  const val = {valor:s => T.has(s) ? -1 : +s.valor || 0, custo:s => +s.custo || 0, periodo:s => { const i = ORD_PER.indexOf(s.periodo); return i < 0 ? 99 : i; },
+    dia:s => ["Normal","Domingo","Feriado"].indexOf(s.dia || "Normal"), fat:s => T.has(s) ? 2 : s.fat === "FATURADO" ? 1 : 0, pag:s => s.pag === "PAGO" ? 1 : 0}[k];
+  const desempate = (a, b) => b.data.localeCompare(a.data) || txt(a.navio, b.navio) || txt(a.nome, b.nome) || (ORD_PER.indexOf(a.periodo) - ORD_PER.indexOf(b.periodo));
+  return (a, b) => { const c = val ? val(a) - val(b) : k === "data" ? a.data.localeCompare(b.data) : txt(a[k], b[k]); return c * dir || desempate(a, b); };
+}
+function ordenarPor(k){ SF.ord = SF.ord.k === k ? {k, dir:-SF.ord.dir} : {k, dir:k === "data" || k === "valor" || k === "custo" ? -1 : 1};
+  try { localStorage.setItem("fat_ord_serv", JSON.stringify(SF.ord)); } catch (e) {} rServicos(); }
+$("#s-table").addEventListener("click", e => { const th = e.target.closest("th[data-sort]"); if (th) ordenarPor(th.dataset.sort); });
+$("#s-table").addEventListener("keydown", e => { const th = e.target.closest("th[data-sort]"); if (th && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); ordenarPor(th.dataset.sort); $(`#s-table th[data-sort="${th.dataset.sort}"]`)?.focus(); } });
+// Celular: escolha da ordenação num menu (não há títulos de coluna nos cartões)
+(() => { const sel = $("#s-ord-mob"); const nomes = {fat:"Faturamento", pag:"Pagamento"};
+  sel.innerHTML = S_COLS.flatMap(([k, h]) => { const n = nomes[k] || h; const [a, z] = k === "data" ? ["mais antiga", "mais recente"] : k === "valor" || k === "custo" ? ["menor", "maior"] : ["A→Z", "Z→A"];
+    return [`<option value="${k}:-1">${n} (${z})</option>`, `<option value="${k}:1">${n} (${a})</option>`]; }).join("");
+  sel.addEventListener("change", () => { const [k, d] = sel.value.split(":"); SF.ord = {k, dir:+d}; try { localStorage.setItem("fat_ord_serv", JSON.stringify(SF.ord)); } catch (e) {} rServicos(); }); })();
 function rServicos(){
   const serv = allServ();
   const meses = [...new Set(serv.map(s => s.mes))].sort().reverse();
@@ -833,14 +943,15 @@ function rServicos(){
   const f = {mes:$("#f-mes").value, navio:$("#f-navio").value, pessoa:$("#f-pessoa").value, pag:$("#f-pag").value, fat:$("#f-fat").value, q:$("#f-busca").value.trim().toLowerCase()};
   let rows = serv.filter(s => (!f.mes || s.mes === f.mes) && (!f.navio || s.navio === f.navio) && (!f.pessoa || s.nome === f.pessoa) && (!f.pag || s.pag === f.pag) && (!f.fat || s.fat === f.fat)
     && (!f.q || [s.terminal, s.descricao, s.requisitante, s.navio, s.nome, s.funcao].join(" ").toLowerCase().includes(f.q)));
-  rows.sort((a,b) => b.data.localeCompare(a.data) || (a.navio||"").localeCompare(b.navio||"") || (a.nome||"").localeCompare(b.nome||""));
-  S.filtered = rows; const T = tonSet();
+  const T = tonSet(); rows.sort(ordServ(T)); $("#s-ord-mob").value = SF.ord.k + ":" + SF.ord.dir;
+  S.filtered = rows;
   for (const id of [...SF.sel]) if (!rows.some(r => r.id === id)) SF.sel.delete(id);
   const shown = rows.slice(0, SF.limit);
-  $("#s-table").innerHTML = rows.length ? `<table><thead><tr><th><input type="checkbox" id="s-selall" aria-label="Selecionar todas"></th><th>Data</th><th>Navio</th><th>Prestador</th><th>Função</th><th>Período</th><th>Dia</th><th>Terminal</th><th>Serviço</th><th class="n">Cobrado</th><th class="n">Pagar</th><th>Fatur.</th><th>Pagto.</th><th></th></tr></thead><tbody>${
-    shown.map(s => `<tr data-id="${s.id}"><td><input type="checkbox" data-sel="${s.id}" ${SF.sel.has(s.id)?"checked":""} aria-label="Selecionar"></td><td class="num">${fd(s.data)}</td><td>${esc(s.navio)}</td><td>${esc(s.nome)}</td><td>${esc(cap(s.funcao))}</td><td class="mono">${esc(s.periodo)}</td><td>${s.dia && s.dia !== "Normal" ? `<span class="chip warn">${esc(s.dia)}</span>` : "Normal"}</td><td>${esc(s.terminal)}</td><td>${esc(s.descricao)}</td><td class="n">${T.has(s) ? '<span class="chip info" title="Faturado pela tonelagem do navio">por tonelada</span>' : R(s.valor)}</td><td class="n">${R(s.custo)}</td>
-      <td>${T.has(s) ? '<span class="chip mute">no navio</span>' : s.fat === "FATURADO" ? '<span class="chip good">Faturado</span>' : '<span class="chip warn">A faturar</span>'}</td>
-      <td>${s.pag === "PAGO" ? `<span class="chip good" title="${s.pagoEm ? "Pago na sexta " + fd(s.pagoEm) : ""}">Pago</span>` : '<span class="chip bad">A pagar</span>'}</td>
+  $("#s-table").innerHTML = rows.length ? `<table><thead><tr><th><input type="checkbox" id="s-selall" aria-label="Selecionar todas"></th>${S_COLS.map(([k, h, cls]) => { const on = SF.ord.k === k;
+      return `<th class="sortable${cls ? " " + cls : ""}${on ? " on" : ""}" data-sort="${k}" aria-sort="${on ? (SF.ord.dir > 0 ? "ascending" : "descending") : "none"}" tabindex="0" title="Ordenar por ${h}">${h}<span class="ord">${on ? (SF.ord.dir > 0 ? "▲" : "▼") : "↕"}</span></th>`; }).join("")}<th></th></tr></thead><tbody>${
+    shown.map(s => `<tr data-id="${s.id}"><td class="sel"><input type="checkbox" data-sel="${s.id}" ${SF.sel.has(s.id)?"checked":""} aria-label="Selecionar"></td><td class="num c-data" data-l="Data">${fd(s.data)}</td><td class="c-navio" data-l="Navio">${esc(s.navio)}</td><td class="c-nome" data-l="Prestador">${esc(s.nome)}</td><td data-l="Função">${esc(cap(s.funcao))}</td><td class="mono" data-l="Período">${esc(s.periodo)}</td><td data-l="Dia">${s.dia && s.dia !== "Normal" ? `<span class="chip warn">${esc(s.dia)}</span>` : "Normal"}</td><td data-l="Terminal">${esc(s.terminal)}</td><td data-l="Serviço">${esc(s.descricao)}</td><td class="n" data-l="Cobrado">${T.has(s) ? '<span class="chip info" title="Faturado pela tonelagem do navio">por tonelada</span>' : R(s.valor)}</td><td class="n" data-l="Pagar">${R(s.custo)}</td>
+      <td data-l="Faturamento">${T.has(s) ? '<span class="chip mute">no navio</span>' : s.fat === "FATURADO" ? '<span class="chip good">Faturado</span>' : '<span class="chip warn">A faturar</span>'}</td>
+      <td data-l="Pagamento">${s.pag === "PAGO" ? `<span class="chip good" title="${s.pagoEm ? "Pago na sexta " + fd(s.pagoEm) : ""}">Pago</span>` : '<span class="chip bad">A pagar</span>'}</td>
       <td class="act"><button class="btn sm" data-edit="${s.id}">Editar</button> <button class="btn sm danger" data-del="${s.id}">Excluir</button></td></tr>`).join("")
   }</tbody><tfoot><tr><td></td><td colspan="8">${rows.length} lançamentos${rows.length > shown.length ? ` (mostrando ${shown.length})` : ""}</td><td class="n">${R(sum(rows, s => vCob(s, T)))}</td><td class="n">${R(sum(rows, s => s.custo))}</td><td colspan="3"></td></tr></tfoot></table>`
     : `<div class="empty">Nenhum serviço com esses filtros. Lance o primeiro no formulário acima ou mude o mês.</div>`;
