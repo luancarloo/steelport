@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.40 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.41 · Acesso restrito</div>
   </div>
 </div>
 
@@ -11523,11 +11523,16 @@ function getTarifaBL(bl, tarifaGlobal){
   const t = _fatTarifaCliente(bl);
   return t !== null ? t : tarifaGlobal;
 }
-function _fatTarifaCliente(bl){
+// A tarifa do cliente pode ser diferente no 1º período (num=1) e nos demais.
+// Vazia no 1º período = usa a dos demais.
+function _fatTarifaCliente(bl, num){
   const cad=_fatClienteCad(_fatBLCliente(bl));
   if(!cad) return null;
-  const bruta = _fatBLSoCargaGeral(bl) ? (cad.tarifa_cg!==''&&cad.tarifa_cg!=null ? cad.tarifa_cg : cad.tarifa)
-                                       : cad.tarifa;
+  const cg=_fatBLSoCargaGeral(bl);
+  const geral = cg ? (cad.tarifa_cg!==''&&cad.tarifa_cg!=null ? cad.tarifa_cg : cad.tarifa) : cad.tarifa;
+  const primeira = cg ? (cad.tarifa_cg_1!==''&&cad.tarifa_cg_1!=null ? cad.tarifa_cg_1 : cad.tarifa_1)
+                      : cad.tarifa_1;
+  const bruta = (num===1 && primeira!=='' && primeira!=null) ? primeira : geral;
   const n=parseFloat(String(bruta??'').toString().replace(',','.'));
   return isNaN(n) ? null : n;
 }
@@ -11777,12 +11782,51 @@ function setTarifaBL(bl, v){ _fatSet(getTarifaKey(bl), String(v)); fatConfigSet(
 // ganha a sua própria tarifa e só ela vale ali — tela, fatura, relatórios e
 // exportações leem todos por getTarifaPeriodo.
 function getTarifaPerKey(bl,num){ return `sp_fat_tarifa_per_${bl}_${num}`; }
+
+// ── Período de armazenagem (dias) por BL e por cliente ─────────────────────────
+// O padrão são 15 dias, mas há contrato combinado em outro prazo — os BLs K-2 e K-8
+// da GIASSI, por exemplo. Ordem: período do BL → período do cliente → padrão.
+// ATENÇÃO: mudar os dias RECORTA os períodos do BL inteiro (as datas de cobrança
+// mudam); o que já foi enviado continua marcado pelo NÚMERO do período.
+function getPeriodoKey(bl){ return `sp_fat_periodo_bl_${bl}`; }
+function getPeriodoPadrao(){
+  return parseInt(_fatGet('sp_fat_periodo')||localStorage.getItem('sp_fat_periodo')||15)||15;
+}
+function temPeriodoBL(bl){
+  const v=_fatGet(getPeriodoKey(bl));
+  return v!==null && v!=='' && !isNaN(parseInt(v));
+}
+function getPeriodoDiasBL(bl, padrao){
+  if(temPeriodoBL(bl)) return parseInt(_fatGet(getPeriodoKey(bl)));
+  const cad=_fatClienteCad(_fatBLCliente(bl));
+  const dc=cad&&cad.periodo_dias;
+  if(dc!=='' && dc!=null && !isNaN(parseInt(dc)) && parseInt(dc)>0) return parseInt(dc);
+  const base=parseInt(padrao);
+  return (!isNaN(base)&&base>0) ? base : getPeriodoPadrao();
+}
+function setPeriodoBL(bl, dias){
+  _fatSet(getPeriodoKey(bl), String(dias));
+  fatConfigSet('periodo_bl_'+bl, String(dias));
+}
+function limparPeriodoBL(bl){
+  _fatRemove(getPeriodoKey(bl));
+  if(SUPA_URL&&SUPA_KEY)
+    supa('fat_config?chave=eq.'+encodeURIComponent('periodo_bl_'+bl),
+      {method:'DELETE',headers:{'Prefer':'return=minimal'}}).catch(()=>{});
+}
 function temTarifaPeriodo(bl,num){
   const v=_fatGet(getTarifaPerKey(bl,num));
   return v!==null && v!=='' && !isNaN(parseFloat(v));
 }
 function getTarifaPeriodo(bl,num,tarifaBL){
-  return temTarifaPeriodo(bl,num) ? parseFloat(_fatGet(getTarifaPerKey(bl,num))) : tarifaBL;
+  if(temTarifaPeriodo(bl,num)) return parseFloat(_fatGet(getTarifaPerKey(bl,num)));
+  // sem tarifa própria do BL, vale a regra do cliente — que pode separar o 1º
+  // período dos demais. Com tarifa de BL, ela manda (só o período manda mais).
+  if(_fatGet(getTarifaKey(bl))===null){
+    const t=_fatTarifaCliente(bl,num);
+    if(t!==null) return t;
+  }
+  return tarifaBL;
 }
 function setTarifaPeriodo(bl,num,v){
   _fatSet(getTarifaPerKey(bl,num), String(v));
@@ -12196,6 +12240,8 @@ function _fatBLArmazem(bl){
 //   • Peso é congelado em dataIni e só muda no início do próximo período
 //   • Mostra: todos os períodos passados + período atual (com peso ao vivo ou congelado)
 function calcPeriodosBL(bl, periodoDias){
+  // o prazo pode ser próprio do BL ou do cliente (ver getPeriodoDiasBL)
+  periodoDias = getPeriodoDiasBL(bl, periodoDias);
   const dataFimDesc=getDataFimDescarga(bl);
   if(!dataFimDesc) return null;
 
@@ -13662,8 +13708,11 @@ function _fatCadHtmlClientes(){
       <td style="${_fcTd}font-family:'JetBrains Mono',monospace;">${_esc(c.cnpj)||'—'}</td>
       <td style="${_fcTd}">${c.email?`<a href="mailto:${_esc(c.email)}" style="color:var(--info);">${_esc(c.email)}</a>`:'—'}</td>
       <td style="${_fcTd}">${_esc(c.contato)||'—'}${c.tel?`<br><span style="font-size:11px;color:var(--muted);">${_esc(c.tel)}</span>`:''}</td>
-      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${_fmtR$(c.tarifa)}</td>
-      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${c.tarifa_cg!==''&&c.tarifa_cg!=null?_fmtR$(c.tarifa_cg):'<span style="color:var(--muted);">= bobina</span>'}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">
+        ${c.tarifa_1!==''&&c.tarifa_1!=null?`<span style="color:var(--accent);" title="1º período">${_fmtR$(c.tarifa_1)}</span><br>`:''}${_fmtR$(c.tarifa)}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">
+        ${c.tarifa_cg_1!==''&&c.tarifa_cg_1!=null?`<span style="color:var(--accent);" title="1º período">${_fmtR$(c.tarifa_cg_1)}</span><br>`:''}${c.tarifa_cg!==''&&c.tarifa_cg!=null?_fmtR$(c.tarifa_cg):'<span style="color:var(--muted);">= bobina</span>'}</td>
+      <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${c.periodo_dias!==''&&c.periodo_dias!=null?c.periodo_dias+' dias':'<span style="color:var(--muted);">'+getPeriodoPadrao()+'</span>'}</td>
       <td style="${_fcTd}text-align:center;">${ap?`<span style="color:var(--info);cursor:pointer;" onclick="fatCadTab('apelidos')" title="${_esc((c.apelidos||[]).join(' | '))}">${ap} nome(s)</span>`:'—'}</td>
       <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${r.bls.size}</td>
       <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${r.registros.toLocaleString('pt-BR')}</td>
@@ -13689,10 +13738,22 @@ function _fatCadHtmlClientes(){
         <input type="text" id="fc-tel" placeholder="(00) 00000-0000" style="${_fcS}"></div>
       <div class="form-group" style="grid-column:1/-1;"><label>Endereço (sai na fatura)</label>
         <input type="text" id="fc-end" placeholder="Rua, número, bairro, cidade/UF, CEP" style="${_fcS}"></div>
-      <div class="form-group"><label>Tarifa de armazenagem — BOBINA (R$/t)</label>
+      <div class="form-group"><label>Tarifa BOBINA — 1º período (R$/t)</label>
+        <input type="text" id="fc-tar1" placeholder="vazio = igual aos demais" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <div class="form-group"><label>Tarifa BOBINA — demais períodos (R$/t)</label>
         <input type="text" id="fc-tar" placeholder="ex: 32,00" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
-      <div class="form-group"><label>Tarifa — CARGA GERAL (R$/t)</label>
+      <div class="form-group"><label>Tarifa CARGA GERAL — 1º período (R$/t)</label>
+        <input type="text" id="fc-tarcg1" placeholder="vazio = igual aos demais" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <div class="form-group"><label>Tarifa CARGA GERAL — demais (R$/t)</label>
         <input type="text" id="fc-tarcg" placeholder="vazio = mesma da bobina" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <div class="form-group"><label>Período de armazenagem (dias)</label>
+        <input type="number" id="fc-dias" min="1" placeholder="vazio = padrão (${getPeriodoPadrao()})" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <div class="form-group" style="grid-column:1/-1;display:flex;align-items:center;gap:.5rem;background:rgba(240,165,0,.08);border:1px solid rgba(240,165,0,.3);border-radius:8px;padding:.6rem .9rem;">
+        <input type="checkbox" id="fc-congelar" checked style="width:16px;height:16px;accent-color:var(--accent);">
+        <label for="fc-congelar" style="margin:0;font-size:12px;cursor:pointer;">
+          <b>Manter o valor dos períodos já enviados</b> — cada período com nota emitida guarda a tarifa que tinha, e a regra nova vale só daqui para a frente.
+        </label>
+      </div>
       <div class="form-group" style="display:flex;align-items:flex-end;gap:.5rem;">
         <button class="btn btn-primary" style="flex:1;" onclick="fatCadSalvarCliente()">✓ SALVAR</button>
         <button class="btn btn-secondary" onclick="fatCadLimparForm()">LIMPAR</button>
@@ -13709,8 +13770,9 @@ function _fatCadHtmlClientes(){
     ${lista.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:1050px;">
       <thead><tr style="background:var(--bg);">
         <th style="${_fcTh}">CLIENTE</th><th style="${_fcTh}">CNPJ</th><th style="${_fcTh}">E-MAIL</th>
-        <th style="${_fcTh}">RESPONSÁVEL</th><th style="${_fcTh}text-align:right;">TARIFA BOBINA</th>
-        <th style="${_fcTh}text-align:right;">TARIFA C. GERAL</th><th style="${_fcTh}text-align:center;">APELIDOS</th>
+        <th style="${_fcTh}">RESPONSÁVEL</th><th style="${_fcTh}text-align:right;">TARIFA BOBINA<br><span style="font-weight:400;">1º / demais</span></th>
+        <th style="${_fcTh}text-align:right;">TARIFA C. GERAL<br><span style="font-weight:400;">1º / demais</span></th>
+        <th style="${_fcTh}text-align:right;">PERÍODO</th><th style="${_fcTh}text-align:center;">APELIDOS</th>
         <th style="${_fcTh}text-align:right;">BLs</th><th style="${_fcTh}text-align:right;">REGISTROS</th><th style="${_fcTh}"></th>
       </tr></thead><tbody>${linhas}</tbody></table></div>`
       :`<div style="color:var(--muted);font-size:13px;">Nenhum cliente cadastrado ainda.</div>`}
@@ -13722,8 +13784,36 @@ function _fatCadPreencherForm(i){
   const v=(id,val)=>{ const el=document.getElementById(id); if(el) el.value=val||''; };
   v('fc-nome',c.nome); v('fc-cnpj',c.cnpj); v('fc-email',c.email); v('fc-contato',c.contato);
   v('fc-tel',c.tel); v('fc-end',c.endereco); v('fc-tar',c.tarifa); v('fc-tarcg',c.tarifa_cg);
+  v('fc-tar1',c.tarifa_1); v('fc-tarcg1',c.tarifa_cg_1); v('fc-dias',c.periodo_dias);
 }
 function fatCadEditar(i){ _fatCadEdit=i; fatCadTab('clientes'); window.scrollTo(0,0); }
+
+// ── Congelar o que já foi faturado ───────────────────────────────────────────
+// Mudar a tarifa ou o prazo do cliente mexeria no valor de períodos JÁ ENVIADOS,
+// que têm nota emitida. Antes de aplicar a mudança, o valor atual de cada período
+// enviado é gravado como tarifa própria daquele período — e tarifa de período é a
+// primeira da fila, então ele fica exatamente como estava.
+function _fatBLsDoCliente(oficial){
+  const alvo=_fatNorm(oficial);
+  return _fatTodosBLs().filter(bl=>_fatBLCliente(bl)===alvo);
+}
+function _fatCongelarEnviados(oficial){
+  const bls=_fatBLsDoCliente(oficial);
+  const padrao=getPeriodoPadrao();
+  const congelar=[];
+  bls.forEach(bl=>{
+    const fat=calcPeriodosBL(bl,padrao);
+    if(!fat) return;
+    const tarBL=getTarifaBL(bl,parseFloat(_fatGet('sp_fat_tarifa')||0)||0);
+    fat.periodos.forEach(p=>{
+      if(!getFatState(bl,p.num).enviado) return;      // só o que já tem nota
+      if(temTarifaPeriodo(bl,p.num)) return;          // já tem tarifa própria: nada muda
+      congelar.push({bl, num:p.num, tarifa:getTarifaPeriodo(bl,p.num,tarBL)||0});
+    });
+  });
+  congelar.forEach(c=>setTarifaPeriodo(c.bl,c.num,c.tarifa));
+  return congelar.length;
+}
 function fatCadLimparForm(){ _fatCadEdit=null; fatCadTab('clientes'); }
 
 function fatCadSalvarCliente(){
@@ -13733,15 +13823,23 @@ function fatCadSalvarCliente(){
   const num=s=>{ const t=String(s||'').replace(',','.'); if(t==='') return ''; const n=parseFloat(t); return isNaN(n)?'':n; };
   const anterior = _fatCadEdit!==null ? cadClientes[_fatCadEdit] : cadClientes.find(c=>String(c.nome||'').toUpperCase()===nome);
   const obj={ nome, cnpj:g('fc-cnpj'), email:g('fc-email'), contato:g('fc-contato'), tel:g('fc-tel'),
-    endereco:g('fc-end'), tarifa:num(g('fc-tar')), tarifa_cg:num(g('fc-tarcg')),
+    endereco:g('fc-end'),
+    tarifa:num(g('fc-tar')), tarifa_1:num(g('fc-tar1')),
+    tarifa_cg:num(g('fc-tarcg')), tarifa_cg_1:num(g('fc-tarcg1')),
+    periodo_dias:num(g('fc-dias')),
     apelidos:(anterior&&anterior.apelidos)||[] };
+  // o que já foi enviado não pode mudar de valor por causa da regra nova
+  const travar=document.getElementById('fc-congelar')?.checked;
+  let congelados=0;
+  if(travar && anterior) congelados=_fatCongelarEnviados(nome);
   if(anterior){ cadClientes[cadClientes.indexOf(anterior)]=obj; }
   else cadClientes.push(obj);
   cadClientes.sort((a,b)=>_ordemNatural(a.nome,b.nome));
   saveCadClientes();
   _fatCadEdit=null;
   fatCadTab('clientes');
-  showToast('✓ Cliente '+nome+' salvo.','#22c55e','#000');
+  showToast('✓ Cliente '+nome+' salvo.'+(congelados?' '+congelados+' período(s) já enviado(s) mantiveram o valor antigo.':''),
+            '#22c55e','#000');
 }
 
 function fatCadExcluir(i){
@@ -13916,8 +14014,10 @@ function _fatCadHtmlTarifas(){
       Para cada período cobrado, o sistema usa a primeira que existir:
       <b style="color:var(--text);">1.</b> tarifa daquele período do BL ·
       <b style="color:var(--text);">2.</b> tarifa do BL ·
-      <b style="color:var(--text);">3.</b> tarifa do cliente (bobina ou carga geral) ·
-      <b style="color:var(--text);">4.</b> tarifa padrão.
+      <b style="color:var(--text);">3.</b> tarifa do cliente — que pode ser uma no <b>1º período</b> e outra nos demais,
+      separada por bobina e carga geral ·
+      <b style="color:var(--text);">4.</b> tarifa padrão.<br>
+      O <b>prazo</b> segue o mesmo caminho: dias do BL → dias do cliente → padrão.
     </div>
   </div>
   <div class="rpt-section">
@@ -13948,6 +14048,7 @@ function _fatCadHtmlTarifas(){
         </tr>`;}).join('')}</tbody></table></div>`
       :`<div style="color:var(--muted);font-size:13px;">Nenhum cliente com tarifa própria — todos usam a tarifa padrão. Defina na aba CLIENTES.</div>`}
   </div>
+  ${_fatCadHtmlPeriodoBL()}
   <div class="rpt-section">
     <div class="rpt-section-title">📄 TARIFA POR BL (${bls.length})</div>
     ${bls.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:700px;">
@@ -13965,6 +14066,88 @@ function _fatCadHtmlTarifas(){
         </td></tr>`).join('')}</tbody></table></div>`
       :`<div style="color:var(--muted);font-size:13px;">Nenhum BL com tarifa própria.</div>`}
   </div>`;
+}
+
+// ── Período (dias) por BL ─────────────────────────────────────────────────────
+// Contrato combinado em outro prazo: os BLs K-2 e K-8 da GIASSI não eram faturados
+// de 15 em 15 dias. Mudar os dias RECORTA os períodos do BL — por isso a tela avisa
+// quando o BL já tem período enviado.
+function _fatCadBLsComPeriodo(){
+  const out=[];
+  Object.keys(_fatCache||{}).forEach(k=>{
+    const m=k.match(/^sp_fat_periodo_bl_(.+)$/);
+    if(m) out.push({bl:m[1], dias:parseInt(_fatCache[k])});
+  });
+  return out.sort((a,b)=>_ordemNatural(a.bl,b.bl));
+}
+function _fatCadEnviadosDoBL(bl){
+  const fat=calcPeriodosBL(bl,getPeriodoPadrao());
+  if(!fat) return 0;
+  return fat.periodos.filter(p=>getFatState(bl,p.num).enviado).length;
+}
+function _fatCadHtmlPeriodoBL(){
+  const lista=_fatCadBLsComPeriodo();
+  const todos=_fatBLsFaturaveis();
+  return `
+  <div class="rpt-section">
+    <div class="rpt-section-title">📅 PERÍODO DE ARMAZENAGEM POR BL (${lista.length})</div>
+    <div style="font-size:13px;color:var(--muted);line-height:1.7;margin-bottom:1rem;">
+      O padrão é <b>${getPeriodoPadrao()} dias</b> e vale para todo mundo; o cliente pode ter o seu
+      (aba CLIENTES) e o BL pode ter um próprio, que manda mais que os dois.
+      <b style="color:var(--accent);">Mudar os dias recorta os períodos do BL</b> — as datas de cobrança
+      mudam, e o que já foi enviado continua marcado pelo número do período.
+    </div>
+    <div style="display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:1rem;">
+      <div class="form-group" style="min-width:260px;flex:1;"><label>BL</label>
+        <input list="fatcad-bls" id="fc-per-bl" placeholder="ex: K-8" style="${_fcS}font-family:'JetBrains Mono',monospace;text-transform:uppercase;">
+        <datalist id="fatcad-bls">${todos.slice(0,400).map(b=>`<option value="${_esc(b)}">`).join('')}</datalist></div>
+      <div class="form-group" style="max-width:160px;"><label>Dias</label>
+        <input type="number" id="fc-per-dias" min="1" placeholder="ex: 30" style="${_fcS}font-family:'JetBrains Mono',monospace;"></div>
+      <button class="btn btn-primary" onclick="fatCadSalvarPeriodoBL()">✓ SALVAR PERÍODO DO BL</button>
+    </div>
+    ${lista.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:650px;">
+      <thead><tr style="background:var(--bg);">
+        <th style="${_fcTh}">BL</th><th style="${_fcTh}">CLIENTE</th>
+        <th style="${_fcTh}text-align:right;">DIAS</th><th style="${_fcTh}text-align:right;">PERÍODOS JÁ ENVIADOS</th><th style="${_fcTh}"></th>
+      </tr></thead><tbody>${lista.map((e,i)=>{
+        const env=_fatCadEnviadosDoBL(e.bl);
+        return `<tr style="${i%2===0?'background:var(--surface2)':''}">
+          <td style="${_fcTd}font-weight:700;font-family:'JetBrains Mono',monospace;">${_esc(e.bl)}</td>
+          <td style="${_fcTd}">${_esc(_fatBLCliente(e.bl))||'—'}</td>
+          <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;color:var(--accent);font-weight:700;">${e.dias}</td>
+          <td style="${_fcTd}text-align:right;font-family:'JetBrains Mono',monospace;">${env||'—'}</td>
+          <td style="${_fcTd}white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="fatCadLimparPeriodoBL('${_esc(e.bl)}')">voltar ao padrão</button>
+          </td></tr>`;}).join('')}</tbody></table></div>`
+      :`<div style="color:var(--muted);font-size:13px;">Nenhum BL com prazo próprio — todos seguem o cliente ou o padrão.</div>`}
+  </div>`;
+}
+
+function fatCadSalvarPeriodoBL(){
+  const bl=(document.getElementById('fc-per-bl')?.value||'').trim().toUpperCase();
+  const d =(document.getElementById('fc-per-dias')?.value||'').trim();
+  if(!bl){ showToast('⚠ Informe o BL.','#e05c1a','#fff'); return; }
+  const n=parseInt(d,10);
+  if(isNaN(n)||n<1){ showToast('⚠ Número de dias inválido.','#e05c1a','#fff'); return; }
+  const env=_fatCadEnviadosDoBL(bl);
+  const atual=getPeriodoDiasBL(bl);
+  if(n===atual){ showToast('O BL '+bl+' já usa '+n+' dias.','#f59e0b','#000'); return; }
+  if(!confirm('Trocar o período do BL '+bl+' de '+atual+' para '+n+' dias?\n\n'
+      +'Os períodos deste BL são recortados: as datas de cobrança mudam e os valores são recalculados.'
+      +(env?('\n\n⚠ ESTE BL JÁ TEM '+env+' PERÍODO(S) ENVIADO(S). A marca de enviado segue o NÚMERO do período, '
+             +'então confira as faturas já emitidas depois da troca.'):''))) return;
+  setPeriodoBL(bl,n);
+  fatCadTab('tarifas');
+  if(typeof renderFaturamento==='function') renderFaturamento();
+  showToast('✓ BL '+bl+': período de '+n+' dias.','#22c55e','#000');
+  registrarAudit('faturamento','Período do BL '+bl+' alterado para '+n+' dias',{bl,dias:n,antes:atual});
+}
+function fatCadLimparPeriodoBL(bl){
+  if(!confirm('Tirar o prazo próprio do BL '+bl+'?\n\nEle volta a seguir o período do cliente (ou o padrão).')) return;
+  limparPeriodoBL(bl);
+  fatCadTab('tarifas');
+  if(typeof renderFaturamento==='function') renderFaturamento();
+  showToast('✓ BL '+bl+' voltou ao prazo padrão.','#22c55e','#000');
 }
 
 function fatCadSalvarPadrao(){
