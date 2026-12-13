@@ -271,6 +271,7 @@ body{margin:0}
       <a href="#pagamentos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v12H3zM3 11h18M7 15h4"/></svg><span class="l">Pagamentos de sexta</span><span class="c">Sexta</span></a>
       <a href="#navios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15l2 5h14l2-5zM6 15V9h12v6M12 9V4M9 6h6"/></svg><span class="l">Navios e faturas</span><span class="c">Navios</span></a>
       <a href="#caixa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M17 7H9.5a3 3 0 000 6h5a3 3 0 010 6H6"/></svg><span class="l">Caixa</span></a>
+      <a href="#relatorios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v4h4M9 17v-4M12 17v-7M15 17v-2"/></svg><span class="l">Relatórios</span><span class="c">Relat.</span></a>
       <a href="#cadastros"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1a4 4 0 00-8 0v1M12 11a3 3 0 100-6 3 3 0 000 6zM20 19v-1a3 3 0 00-2-2.8M4 19v-1a3 3 0 012-2.8"/></svg><span class="l">Cadastros</span></a>
     </nav>
     <button class="btn sm" type="button" id="instalar" hidden>Instalar app</button>
@@ -285,6 +286,7 @@ body{margin:0}
   <!-- PAINEL -->
   <section class="view" id="v-painel" hidden>
     <div class="friday" id="p-friday"></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn sm" type="button" data-xls="painel">Baixar Excel</button></div>
     <div class="kpis" id="p-kpis"></div>
     <div class="grid2">
       <div class="panel">
@@ -350,6 +352,7 @@ body{margin:0}
       <button class="btn sm" type="button" id="s-conf" title="Lista as diárias a faturar com valor diferente da tabela de preços">Conferir valores com a tabela</button>
       <span style="flex:1"></span>
       <label class="so-mob">Ordenar <select id="s-ord-mob" aria-label="Ordenar por"></select></label>
+      <button class="btn sm" type="button" data-xls="servicos">Baixar Excel</button>
       <button class="btn sm" id="s-csv">Exportar CSV</button>
     </div>
     <div class="tbl-wrap" id="s-table"></div>
@@ -369,6 +372,7 @@ body{margin:0}
       <div class="row" style="padding:12px;border-bottom:1px solid var(--line);justify-content:space-between">
         <label class="row"><input type="checkbox" id="pg-all" checked> <span>Selecionar todos</span></label>
         <div class="row">
+          <button class="btn sm" type="button" data-xls="pagamentos">Baixar Excel</button>
           <button class="btn sm" id="pg-copy">Copiar resumo</button>
           <label class="row hint"><input type="checkbox" id="pg-caixa" checked> lançar saída no caixa</label>
           <button class="btn pri" id="pg-pay">Marcar como pago</button>
@@ -386,7 +390,7 @@ body{margin:0}
   <section class="view" id="v-navios" hidden>
     <div class="vhead">
       <div><h2>Navios e faturas</h2><p>Por navio: quanto foi prestado, quanto já virou nota fiscal, o que falta receber e a margem depois do custo e imposto.</p></div>
-      <div class="row" style="align-items:flex-end"><button class="btn" id="n-novo" type="button">Novo navio por tonelagem</button><div class="fld"><label for="n-filtro">Mostrar</label><select id="n-filtro"><option value="pend">Com pendência</option><option value="todos">Todos</option></select></div></div>
+      <div class="row" style="align-items:flex-end"><button class="btn" type="button" data-xls="navios">Baixar Excel</button><button class="btn" id="n-novo" type="button">Novo navio por tonelagem</button><div class="fld"><label for="n-filtro">Mostrar</label><select id="n-filtro"><option value="pend">Com pendência</option><option value="todos">Todos</option></select></div></div>
     </div>
     <div class="kpis" id="n-kpis"></div>
     <div class="vhead"><div><h3>Por tonelagem</h3><p>Faturados num valor fechado no final do navio (toneladas × preço por tonelada). Diárias da equipe e outros custos entram como custo do navio.</p></div></div>
@@ -399,6 +403,7 @@ body{margin:0}
   <section class="view" id="v-caixa" hidden>
     <div class="vhead">
       <div><h2>Caixa</h2><p>Entradas e saídas da conta da empresa, com saldo acumulado.</p></div>
+      <div class="row"><button class="btn" type="button" data-xls="caixa">Baixar Excel</button></div>
     </div>
     <div class="kpis" id="c-kpis"></div>
     <div class="panel">
@@ -418,6 +423,31 @@ body{margin:0}
       <div class="fld"><label for="c-ftipo">Tipo</label><select id="c-ftipo"></select></div>
     </div>
     <div class="tbl-wrap" id="c-table"></div>
+  </section>
+
+  <!-- RELATÓRIOS -->
+  <section class="view" id="v-relatorios" hidden>
+    <div class="vhead">
+      <div><h2>Relatórios</h2><p>Escolha o período, como agrupar e, se quiser, outro período para comparar. O Excel leva o resumo e todos os lançamentos.</p></div>
+      <div class="row"><button class="btn pri" type="button" id="rr-xls">Baixar Excel</button><button class="btn" type="button" id="rr-pdf">Baixar PDF</button></div>
+    </div>
+    <div class="panel">
+      <div class="filters">
+        <div class="fld"><label for="rr-tipo">Relatório</label><select id="rr-tipo"><option value="servicos">Serviços e custos</option><option value="notas">Notas fiscais</option><option value="caixa">Caixa</option></select></div>
+        <div class="fld"><label for="rr-grupo">Agrupar por</label><select id="rr-grupo"></select></div>
+        <div class="fld"><label for="rr-preset">Período</label><select id="rr-preset"><option value="mes">Este mês</option><option value="mesant">Mês passado</option><option value="tri">Últimos 3 meses</option><option value="ano">Este ano</option><option value="anoant">Ano passado</option><option value="tudo">Tudo</option><option value="datas">Escolher datas</option></select></div>
+        <div class="fld"><label for="rr-de">De</label><input type="date" id="rr-de"></div>
+        <div class="fld"><label for="rr-ate">Até</label><input type="date" id="rr-ate"></div>
+        <div class="fld"><label for="rr-navio">Navio</label><select id="rr-navio"></select></div>
+        <div class="fld"><label for="rr-nome">Prestador</label><select id="rr-nome"></select></div>
+        <div class="fld"><label for="rr-comp">Comparar com</label><select id="rr-comp"><option value="">Não comparar</option><option value="anterior">Período anterior</option><option value="ano">Mesmo período do ano anterior</option><option value="datas">Escolher datas</option></select></div>
+        <div class="fld rr-cdatas" hidden><label for="rr-cde">Comparar de</label><input type="date" id="rr-cde"></div>
+        <div class="fld rr-cdatas" hidden><label for="rr-cate">Comparar até</label><input type="date" id="rr-cate"></div>
+      </div>
+    </div>
+    <div class="kpis" id="rr-kpis"></div>
+    <p class="hint" id="rr-nota" style="margin:0"></p>
+    <div class="tbl-wrap" id="rr-table"></div>
   </section>
 
   <!-- CADASTROS -->
@@ -495,7 +525,7 @@ body{margin:0}
         <p class="hint" style="margin:-6px 0 10px">Edite o valor e o campo sai do foco para salvar. Novos lançamentos usam estes valores; os antigos não mudam.</p>
         <div class="fld" style="max-width:200px;margin-bottom:10px"><label for="tp-funcao">Função</label><select id="tp-funcao"><option>OPERADOR</option><option>CONFERENTE</option><option>AUXILIAR</option></select></div>
         <div class="tbl-wrap" id="tp-table"></div>
-        <div class="row" style="margin-top:10px"><button class="btn sm" type="button" id="tp-conf">Conferir diárias a faturar com esta tabela</button></div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" type="button" id="tp-conf">Conferir diárias a faturar com esta tabela</button><button class="btn sm" type="button" data-xls="precos">Baixar Excel</button></div>
       </div>
       <div class="panel">
         <h3>Imposto</h3>
@@ -772,7 +802,7 @@ let raf = 0;
 function schedule(){ clearTimeout(raf); raf = setTimeout(renderAll, 30); }
 
 /* ---------- roteamento ---------- */
-const VIEWS = ["painel","servicos","pagamentos","navios","caixa","cadastros"];
+const VIEWS = ["painel","servicos","pagamentos","navios","caixa","relatorios","cadastros"];
 function route(){
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "painel";
   for (const x of VIEWS) $("#v-" + x).hidden = x !== v || !Object.values(S.loaded).some(Boolean);
@@ -787,7 +817,7 @@ function renderAll(){
   if (!S.view) S.view = "painel";
   for (const x of VIEWS) $("#v-" + x).hidden = x !== S.view;
   fillLists();
-  ({painel:rPainel, servicos:rServicos, pagamentos:rPagamentos, navios:rNavios, caixa:rCaixa, cadastros:rCadastros})[S.view]();
+  ({painel:rPainel, servicos:rServicos, pagamentos:rPagamentos, navios:rNavios, caixa:rCaixa, relatorios:rRelatorios, cadastros:rCadastros})[S.view]();
 }
 
 function fillLists(){
@@ -888,7 +918,8 @@ function rPainel(){
   ];
   $("#p-kpis").innerHTML = kp.map(([l,v,s]) => `<div class="kpi"><div class="lbl">${l}</div><div class="v">${v}</div><div class="s">${esc(s)}</div></div>`).join("");
   $("#p-chart").innerHTML = chart(serv);
-  const pendN = ns.filter(n => n.status !== "ok").slice(0, 10);
+  S.pTela = {...S.pTela, kp, pend:ns.filter(n => n.status !== "ok")};
+  const pendN = S.pTela.pend.slice(0, 10);
   $("#p-navios").innerHTML = pendN.length ? `<div class="tbl-wrap"><table><thead><tr><th>Navio</th><th>Situação</th><th class="n">Valor</th></tr></thead><tbody>${
     pendN.map(n => `<tr class="clickable" data-navio="${esc(n.nome)}"><td>${esc(n.nome)}</td><td>${chip(n.status)}</td><td class="n">${n.status==="operacao" ? `<span class="muted">custo até agora</span> ${R(n.custoTotal)}` : R(n.status==="faturar"?n.aFaturar:n.status==="receber"?n.aReceber:n.aPagar)}</td></tr>`).join("")}</tbody></table></div>`
     : `<div class="empty">Nenhuma pendência. Todos os navios estão faturados, recebidos e pagos.</div>`;
@@ -900,6 +931,7 @@ function chart(serv){
   const by = Object.fromEntries(months.map(m => [m, {v:0,c:0}])); const TS = tonSet();
   for (const s of serv){ const m = s.data.slice(0,7); if (by[m]) { by[m].v += vCob(s, TS); by[m].c += +s.custo||0; } }
   for (const n of navioStats()) if (n.ton && n.fim && by[n.fim.slice(0,7)]) by[n.fim.slice(0,7)].v += n.brutoTon;
+  S.pTela = {...S.pTela, meses:months.map(m => ({mes:m, ...by[m]}))};
   const max = Math.max(1, ...months.map(m => by[m].v));
   const step = niceStep(max / 4); const top = Math.ceil(max / step) * step;
   const W = 720, H = 230, L = 56, B = 26, T = 10, cw = (W - L - 8) / 12, bw = Math.min(18, cw / 2 - 3);
@@ -1502,6 +1534,7 @@ function rNavios(){
   const pend = x => f !== "pend" || x.status !== "ok";
   const rows = ns.flatMap(n => n.misto ? [n.partes.dia] : n.ton ? [] : [n]).filter(pend);
   const tons = ns.filter(n => n.ton).map(n => n.misto ? {...n.partes.ton, servicosTon:n.servicosTon} : n).filter(pend);
+  S.nTela = {tons, rows};
   const tag = n => n.misto ? `<div class="hint">${n.parte === "ton" ? esc(n.servicosTon.join(", ")) + " · tonelagem" : "parte por diária"}</div>` : "";
   $("#n-kpis").innerHTML = [
     ["A faturar", R(sum(ns.filter(n => n.status !== "operacao"), n => n.aFaturar))], ["Tonelagem em operação", R(sum(ns.filter(n => n.status === "operacao"), n => n.bruto))], ["A receber", R(sum(ns, n => n.aReceber))],
@@ -2138,6 +2171,7 @@ function rCaixa(){
   setOpts("#c-ftipo", [["","Todos"], ...[...new Set(all.map(c => c.tipo).filter(Boolean))].sort().map(t => [t,t])]);
   const fmes = $("#c-fmes").value, ft = $("#c-ftipo").value;
   const rows = all.filter(c => (!fmes || c.data.startsWith(fmes)) && (!ft || c.tipo === ft)).reverse();
+  S.cTela = rows;
   const byT = t => sum(all.filter(c => c.tipo === t), c => (+c.saida||0) - (+c.entrada||0));
   $("#c-kpis").innerHTML = [
     ["Saldo em conta (lançado)", R(saldo), "entradas menos saídas"],
@@ -2177,6 +2211,184 @@ $("#c-table").addEventListener("click", e => { const k = e.target.dataset.cedit;
 $("#c-table").addEventListener("click", async e => { const k = e.target.dataset.cdel; if (!k) return; const b = e.target;
   if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Confirmar"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Excluir"; }, 3000); return; }
   const [ano, id] = k.split(":"); await merge("caixa", ano, {items:{[id]: null}}); toast("Movimento excluído."); });
+
+/* ---------- EXCEL DE QUALQUER TELA ---------- */
+const XL_FMT = {moeda:'"R$" #,##0.00;[Red]-"R$" #,##0.00', num:"#,##0.###", int:"#,##0", pct:"0.0%;[Red]-0.0%", data:"dd/mm/yyyy"};
+const colL = i => { let s = ""; while (i > 0){ const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = (i - 1 - r) / 26; } return s; };
+const dataIso = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+// abas: [{nome, titulo, sub, cols:[{h, v:linha=>valor, t:tipo, w:largura, soma, k, ft:refs=>fórmula do total}], linhas}]
+// Números e datas vão como número e data (não texto), com filtro; o total acompanha o filtro (SUBTOTAL)
+async function xlsxTabelas(arquivo, abas){
+  abas = abas.filter(a => a.linhas.length); if (!abas.length){ toast("Não há nada na tela para exportar."); return; }
+  await carregaJs(CDN + "exceljs/4.4.0/exceljs.min.js");
+  const wb = new window.ExcelJS.Workbook(); wb.creator = "4Sides"; wb.created = new Date(); wb.calcProperties.fullCalcOnLoad = true;
+  const fill = h => ({type:"pattern", pattern:"solid", fgColor:{argb:"FF" + h}}), font = (o = {}) => ({name:"Calibri", size:10, color:{argb:"FF" + RC.tinta}, ...o});
+  for (const a of abas){
+    const cols = a.cols, HR = 4, ini = HR + 1, ult = HR + a.linhas.length;
+    const ws = wb.addWorksheet(a.nome.replace(/[:\\/?*\[\]]/g, " ").slice(0, 31), {views:[{state:"frozen", ySplit:HR, showGridLines:false}],
+      pageSetup:{paperSize:9, orientation:"landscape", fitToPage:true, fitToWidth:1, fitToHeight:0, printTitlesRow:`${HR}:${HR}`, margins:{left:.35, right:.35, top:.45, bottom:.5, header:.2, footer:.25}}});
+    ws.columns = cols.map(c => ({width:c.w || ({data:12, moeda:16, num:12, int:11, pct:11}[c.t] || 18)}));
+    ws.getCell("A1").value = a.titulo; ws.getCell("A1").font = font({size:15, bold:true}); ws.getRow(1).height = 22;
+    ws.getCell("A2").value = (a.sub ? a.sub + " · " : "") + "Gerado em " + fd(today()); ws.getCell("A2").font = font({size:9.5, color:{argb:"FF" + RC.grafite}});
+    const h = ws.getRow(HR); h.height = 30;
+    cols.forEach((c, i) => { const x = h.getCell(i + 1); x.value = c.h; x.font = font({bold:true, color:{argb:"FFFFFFFF"}}); x.fill = fill(RC.tinta); x.alignment = {horizontal:"center", vertical:"middle", wrapText:true}; });
+    a.linhas.forEach((l, n) => { const row = ws.getRow(ini + n);
+      cols.forEach((c, i) => { const x = row.getCell(i + 1); let v = c.v(l);
+        if (c.t === "data"){ if (dataIso(v)){ const [y, m, d] = v.split("-").map(Number); v = new Date(Date.UTC(y, m - 1, d)); } x.alignment = {horizontal:"center"}; }
+        x.value = v === undefined || v === "" || (typeof v === "number" && !isFinite(v)) ? null : v; if (c.t) x.numFmt = XL_FMT[c.t];
+        x.font = font(); x.border = {bottom:{style:"hair", color:{argb:"FF" + RC.linha}}}; if (n % 2) x.fill = fill(RC.zebra); }); });
+    ws.autoFilter = {from:{row:HR, column:1}, to:{row:ult, column:cols.length}};
+    if (cols.some(c => c.soma)){ const r = ult + 1, row = ws.getRow(r), refs = {}; row.height = 20; cols.forEach((c, i) => { if (c.k) refs[c.k] = colL(i + 1) + r; });
+      cols.forEach((c, i) => { const x = row.getCell(i + 1); const L = colL(i + 1);
+        if (i === 0) x.value = `TOTAL (${a.linhas.length})`;
+        else if (c.soma) x.value = {formula:`SUBTOTAL(109,${L}${ini}:${L}${ult})`, result:Math.round(sum(a.linhas, l => c.v(l)) * 100) / 100};
+        else if (c.ft) x.value = {formula:c.ft(refs), result:c.fr ?? ""};
+        if (c.t && i) x.numFmt = XL_FMT[c.t]; x.font = font({bold:true, size:11}); x.fill = fill(RC.claro); x.border = {top:{style:"medium", color:{argb:"FF" + RC.tinta}}}; }); }
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  salvaBlob(arquivo + ".xlsx", new Blob([buf], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+}
+const rotuloSel = id => { const el = $(id); return el.value ? el.options[el.selectedIndex].text : ""; };
+const colsServ = T => [{h:"Data", v:s => s.data, t:"data"}, {h:"Navio", v:s => s.navio, w:22}, {h:"Prestador", v:s => s.nome, w:22}, {h:"Função", v:s => cap(s.funcao), w:13}, {h:"Período", v:s => s.periodo, w:10}, {h:"Dia", v:s => s._ton ? "" : s.dia || "Normal", w:10},
+  {h:"Terminal", v:s => s.terminal, w:14}, {h:"Serviço", v:s => s.descricao, w:26}, {h:"Requisitante", v:s => s.requisitante, w:16},
+  {h:"Cobrado", v:s => s._ton || !T.has(s) ? +s.valor || 0 : null, t:"moeda", soma:true}, {h:"Pagar ao prestador", v:s => s._ton ? null : +s.custo || 0, t:"moeda", soma:true},
+  {h:"Faturamento", v:s => s._ton ? "Tonelagem" : T.has(s) ? "No navio" : s.fat === "FATURADO" ? "Faturado" : "A faturar", w:14}, {h:"Pagamento", v:s => s._ton ? "" : s.pag === "PAGO" ? "Pago" : "A pagar", w:12}, {h:"Pago em", v:s => s.pagoEm, t:"data"}];
+const telasXls = {
+  painel(){ const p = S.pTela;
+    return ["painel", [
+      {nome:"Por mês", titulo:"Faturado e custo de mão de obra por mês", sub:"Últimos 12 meses", linhas:p.meses, cols:[{h:"Mês", v:m => fm(m.mes), w:12}, {h:"Serviços (valor cobrado)", v:m => m.v, t:"moeda", soma:true, k:"v"}, {h:"Custo MO", v:m => m.c, t:"moeda", soma:true, k:"c"}, {h:"Diferença", v:m => m.v - m.c, t:"moeda", soma:true}]},
+      {nome:"Navios com pendência", titulo:"Navios com pendência", linhas:p.pend, cols:[{h:"Navio", v:n => n.nome, w:26}, {h:"Situação", v:n => STATUS[n.status][1], w:18}, {h:"A faturar", v:n => n.status === "operacao" ? 0 : n.aFaturar, t:"moeda", soma:true}, {h:"A receber", v:n => n.aReceber, t:"moeda", soma:true}, {h:"Equipe a pagar", v:n => n.aPagar, t:"moeda", soma:true}, {h:"Custo até agora", v:n => n.custoTotal, t:"moeda", soma:true}]},
+      {nome:"Indicadores", titulo:"Indicadores do painel", linhas:p.kp, cols:[{h:"Indicador", v:k => k[0], w:34}, {h:"Valor", v:k => +k[1].replace(/[^\d,-]/g, "").replace(",", "."), t:"moeda"}, {h:"Detalhe", v:k => k[2], w:60}]}]]; },
+  servicos(){ const f = ["#f-mes", "#f-navio", "#f-pessoa", "#f-pag", "#f-fat"].map(rotuloSel).filter(Boolean), q = $("#f-busca").value.trim(); if (q) f.push(`busca "${q}"`);
+    return ["servicos", [{nome:"Serviços", titulo:"Serviços prestados", sub:f.join(" · ") || "Todos os lançamentos", linhas:S.filtered || [], cols:colsServ(tonSet())}]]; },
+  pagamentos(){ const F = $("#pg-sexta").value, by = S.pgBy || {}, sel = new Set(S.pgSel || []), pr = Object.fromEntries(Object.values(prestadores()).map(p => [p.nome.toLowerCase(), p])); const nomes = Object.keys(by);
+    const sit = n => sel.has(n) ? "Sim" : "Não";
+    return ["pagamento-" + F, [
+      {nome:"Por prestador", titulo:"Pagamento da sexta " + fd(F), linhas:nomes, cols:[{h:"Prestador", v:n => n, w:26}, {h:"Chave PIX", v:n => pr[n.toLowerCase()]?.pix, w:28}, {h:"Diárias", v:n => by[n].length, t:"int", soma:true}, {h:"Valor", v:n => sum(by[n], s => s.custo), t:"moeda", soma:true}, {h:"Selecionado", v:sit, w:13}]},
+      {nome:"Diárias", titulo:"Diárias a pagar na sexta " + fd(F), linhas:nomes.flatMap(n => by[n]), cols:[{h:"Data", v:s => s.data, t:"data"}, {h:"Prestador", v:s => s.nome, w:24}, {h:"Navio", v:s => s.navio, w:22}, {h:"Função", v:s => cap(s.funcao), w:13}, {h:"Período", v:s => s.periodo, w:10}, {h:"Dia", v:s => s.dia || "Normal", w:10}, {h:"Valor", v:s => +s.custo || 0, t:"moeda", soma:true}]},
+      {nome:"Pagamentos fechados", titulo:"Pagamentos fechados", linhas:Object.values(S.pagamentos).filter(p => p && p.data).sort((a, b) => b.data.localeCompare(a.data)).flatMap(p => Object.entries(p.pessoas || {}).map(([nome, v]) => ({data:p.data, nome, v}))), cols:[{h:"Sexta", v:p => p.data, t:"data"}, {h:"Prestador", v:p => p.nome, w:26}, {h:"Valor", v:p => +p.v || 0, t:"moeda", soma:true}]}]]; },
+  navios(){ const {tons, rows} = S.nTela, sub = rotuloSel("#n-filtro"); const marg = {h:"Margem", v:n => n.margem, t:"pct"};
+    const a = [{h:"Navio", v:n => n.nome, w:26}, {h:"Início", v:n => n.ini, t:"data"}, {h:"Fim", v:n => n.fim, t:"data"}, {h:"Situação", v:n => STATUS[n.status][1], w:16}];
+    const z = [{h:"Faturado", v:n => n.faturado, t:"moeda", soma:true}, {h:"A faturar", v:n => n.aFaturar, t:"moeda", soma:true}, {h:"A receber", v:n => n.aReceber, t:"moeda", soma:true}, {h:"Custo equipe", v:n => n.custo, t:"moeda", soma:true}, {h:"Outros custos", v:n => n.outros, t:"moeda", soma:true}, {h:"Equipe a pagar", v:n => n.aPagar, t:"moeda", soma:true}, {h:"Lucro estimado", v:n => n.lucro, t:"moeda", soma:true}, marg];
+    return ["navios", [{nome:"Por diária", titulo:"Navios por diária", sub, linhas:rows, cols:[...a, {h:"Serviços", v:n => n.bruto, t:"moeda", soma:true}, ...z]},
+      {nome:"Por tonelagem", titulo:"Navios por tonelagem", sub, linhas:tons, cols:[...a, {h:"Toneladas", v:n => n.toneladas || null, t:"num", soma:true}, {h:"R$ por tonelada", v:n => n.precoTon || null, t:"moeda"}, {h:"Contratado", v:n => n.bruto, t:"moeda", soma:true}, ...z]}]]; },
+  caixa(){ return ["caixa", [{nome:"Caixa", titulo:"Movimentos do caixa", sub:["#c-fmes", "#c-ftipo"].map(rotuloSel).filter(Boolean).join(" · ") || "Todos os movimentos", linhas:S.cTela || [], cols:[{h:"Data", v:c => c.data, t:"data"}, {h:"Descrição", v:c => c.descricao, w:40}, {h:"Tipo", v:c => c.tipo, w:22}, {h:"Obs.", v:c => c.obs, w:28}, {h:"Entrada", v:c => +c.entrada || null, t:"moeda", soma:true}, {h:"Saída", v:c => +c.saida || null, t:"moeda", soma:true}, {h:"Saldo", v:c => c.saldo, t:"moeda"}]}]]; },
+  precos(){ const l = Object.values(precos()).filter(p => p && p.funcao).sort((a, b) => a.funcao.localeCompare(b.funcao) || ["Normal", "Domingo", "Feriado"].indexOf(a.dia) - ["Normal", "Domingo", "Feriado"].indexOf(b.dia) || ORD_PER.indexOf(a.periodo) - ORD_PER.indexOf(b.periodo));
+    return ["tabela-de-precos", [{nome:"Tabela de preços", titulo:"Tabela de preços", linhas:l, cols:[{h:"Função", v:p => cap(p.funcao), w:16}, {h:"Dia", v:p => p.dia, w:12}, {h:"Período", v:p => p.periodo, w:12}, {h:"Cobra", v:p => +p.valor || 0, t:"moeda"}, {h:"Paga", v:p => +p.custo || 0, t:"moeda"}]}]]; },
+};
+async function gerando(b, fn){ const t = b.textContent; b.disabled = true; b.textContent = "Gerando…"; try { await fn(); } catch (e) { console.warn(e); toast("Não foi possível gerar: " + (e?.message || e)); } finally { b.disabled = false; b.textContent = t; } }
+document.addEventListener("click", e => { const b = e.target.closest("[data-xls]"); if (!b) return;
+  gerando(b, () => { const [nome, abas] = telasXls[b.dataset.xls](); return xlsxTabelas(`4sides-${nome}${/\d{4}-\d{2}-\d{2}$/.test(nome) ? "" : "-" + today()}`, abas); }); });
+
+/* ---------- RELATÓRIOS ---------- */
+const RR = {
+  servicos:{nome:"Serviços e custos", grupos:{navio:"Navio", mes:"Mês", nome:"Prestador", funcao:"Função", terminal:"Terminal", requisitante:"Requisitante", descricao:"Serviço", periodo:"Turno"}, ordem:"cob",
+    med:[["q","Diárias","int"],["cob","Cobrado","moeda"],["custo","Custo da equipe","moeda"],["sobra","Sobra","moeda"],["aFat","A faturar","moeda"],["aPag","A pagar","moeda"]]},
+  notas:{nome:"Notas fiscais", grupos:{navio:"Navio", mes:"Mês", cliente:"Cliente"}, ordem:"valor", med:[["q","Notas","int"],["valor","Faturado","moeda"],["rec","Recebido","moeda"],["aberto","A receber","moeda"]]},
+  caixa:{nome:"Caixa", grupos:{tipo:"Tipo", mes:"Mês"}, ordem:"saida", med:[["q","Movimentos","int"],["entrada","Entradas","moeda"],["saida","Saídas","moeda"],["saldo","Entradas menos saídas","moeda"]]},
+};
+// Lançamentos do tipo escolhido dentro do período. "fora" conta os que não têm data válida e por isso não entram em período nenhum
+function rrRegistros(tipo, de, ate, f){
+  const regs = [], dentro = d => d >= de && d <= ate; let fora = 0, foraV = 0;
+  if (tipo === "servicos"){ const T = tonSet();
+    for (const s of allServ()){ if ((f.navio && s.navio !== f.navio) || (f.nome && s.nome !== f.nome)) continue; if (!dataIso(s.data)){ fora++; continue; } if (!dentro(s.data)) continue;
+      const cob = vCob(s, T), custo = +s.custo || 0; regs.push({data:s.data, g:s, d:s, m:{q:1, cob, custo, sobra:cob - custo, aFat:s.fat !== "FATURADO" ? cob : 0, aPag:s.pag === "A PAGAR" ? custo : 0}}); }
+    // Tonelagem: valor fechado do navio, contado no mês do último serviço (mesma regra do gráfico do Painel)
+    if (!f.nome) for (const n of navioStats()){ if (!n.ton || !n.brutoTon || (f.navio && n.nome !== f.navio)) continue; if (!dataIso(n.fim)){ fora++; continue; } if (!dentro(n.fim)) continue;
+      const p = n.misto ? n.partes.ton : n, t = "Tonelagem do navio"; const d = {_ton:true, data:n.fim, navio:n.nome, descricao:t, valor:n.brutoTon};
+      regs.push({data:n.fim, d, g:{navio:n.nome, nome:t, funcao:t, terminal:t, requisitante:t, descricao:t, periodo:t}, m:{q:0, cob:n.brutoTon, custo:0, sobra:n.brutoTon, aFat:p.status === "operacao" ? 0 : p.aFaturar, aPag:0}}); }
+  } else if (tipo === "notas"){
+    for (const n of navioStats()) for (const x of n.faturas.filter(fatValida)){ if (f.navio && n.nome !== f.navio) continue; if (!dataIso(x.data)){ fora++; foraV += +x.valor || 0; continue; } if (!dentro(x.data)) continue;
+      const v = +x.valor || 0; regs.push({data:x.data, g:{navio:n.nome, cliente:x.tomador?.nome}, d:{...x, navio:n.nome}, m:{q:1, valor:v, rec:x.recebido ? v : 0, aberto:x.recebido ? 0 : v}}); }
+  } else for (const c of allCaixa()){ if (!dataIso(c.data)){ fora++; continue; } if (!dentro(c.data)) continue; const e = +c.entrada || 0, s = +c.saida || 0; regs.push({data:c.data, g:c, d:c, m:{q:1, entrada:e, saida:s, saldo:e - s}}); }
+  return {regs:regs.sort((a, b) => a.data.localeCompare(b.data)), fora, foraV};
+}
+function rrAnterior(de, ate){ const a = parse(de), b = parse(ate);
+  // Meses inteiros comparam com a mesma quantidade de meses inteiros antes; senão, com o mesmo número de dias
+  if (a.getDate() === 1 && iso(new Date(b.getFullYear(), b.getMonth() + 1, 0)) === ate){ const n = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1; return [iso(new Date(a.getFullYear(), a.getMonth() - n, 1)), iso(new Date(a.getFullYear(), a.getMonth(), 0))]; }
+  const dias = Math.round((b - a) / 864e5) + 1; return [iso(new Date(a.getFullYear(), a.getMonth(), a.getDate() - dias)), iso(new Date(a.getFullYear(), a.getMonth(), a.getDate() - 1))]; }
+function rrAnoAntes(d){ const x = parse(d), y = x.getFullYear() - 1, ult = new Date(y, x.getMonth() + 1, 0).getDate(), eraUlt = iso(new Date(x.getFullYear(), x.getMonth() + 1, 0)) === d; return iso(new Date(y, x.getMonth(), eraUlt ? ult : Math.min(x.getDate(), ult))); }
+function rrCalc(){
+  const tipo = $("#rr-tipo").value, R0 = RR[tipo], grupo = $("#rr-grupo").value, de = $("#rr-de").value, ate = $("#rr-ate").value, cmp = $("#rr-comp").value;
+  if (!de || !ate || de > ate) return {erro:"Escolha um período válido: a data inicial precisa vir antes da final."};
+  let cp = null; if (cmp === "anterior") cp = rrAnterior(de, ate); else if (cmp === "ano") cp = [rrAnoAntes(de), rrAnoAntes(ate)]; else if (cmp === "datas"){ cp = [$("#rr-cde").value, $("#rr-cate").value]; if (!cp[0] || !cp[1] || cp[0] > cp[1]) return {erro:"Escolha as datas do período de comparação."}; }
+  const f = {navio:tipo === "caixa" ? "" : $("#rr-navio").value, nome:tipo === "servicos" ? $("#rr-nome").value : ""};
+  const A = rrRegistros(tipo, de, ate, f), B = cp ? rrRegistros(tipo, cp[0], cp[1], f) : null;
+  const zero = () => Object.fromEntries(R0.med.map(([k]) => [k, 0])), linhas = new Map(), tot = {a:zero(), b:zero()};
+  const mesN = (d, ini) => (+d.slice(0, 4) - +ini.slice(0, 4)) * 12 + +d.slice(5, 7) - +ini.slice(5, 7);
+  const addMes = (m, n) => iso(new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)).slice(0, 7);
+  const poe = (r, lado, ini) => { let k, nome;
+    if (grupo === "mes"){ const n = mesN(r.data, ini); k = String(n).padStart(5, "0"); // na comparação, o 1º mês de um período fica ao lado do 1º mês do outro
+      const ma = addMes(de, n), mb = cp && addMes(cp[0], n); nome = cp ? (ma <= ate.slice(0, 7) ? fm(ma) : "-") + " × " + (mb <= cp[1].slice(0, 7) ? fm(mb) : "-") : fm(ma); }
+    else { nome = String(r.g[grupo] || "").trim() || "(não informado)"; if (grupo === "funcao") nome = cap(nome); k = chaveNome(nome); }
+    if (!linhas.has(k)) linhas.set(k, {k, nome, a:zero(), b:zero()}); const l = linhas.get(k);
+    for (const [m] of R0.med){ l[lado][m] += r.m[m]; tot[lado][m] += r.m[m]; } };
+  A.regs.forEach(r => poe(r, "a", de)); if (B) B.regs.forEach(r => poe(r, "b", cp[0]));
+  const ls = [...linhas.values()].sort((x, y) => grupo === "mes" ? x.k.localeCompare(y.k) : y.a[R0.ordem] - x.a[R0.ordem] || y.b[R0.ordem] - x.b[R0.ordem] || x.nome.localeCompare(y.nome, "pt"));
+  return {tipo, R0, grupo, de, ate, cp, f, linhas:ls, tot, A:A.regs, B:B ? B.regs : [], fora:A.fora, foraV:A.foraV};
+}
+const rrVar = (a, b) => Math.abs(b) < .005 ? null : (a - b) / Math.abs(b);
+const rrPct = v => (v > 0 ? "+" : "") + (v * 100).toLocaleString("pt-BR", {maximumFractionDigits:1}) + "%";
+const rrTxt = (v, t) => t === "moeda" ? R(v) : (+v || 0).toLocaleString("pt-BR");
+const rrPer = p => `${fd(p[0])} a ${fd(p[1])}`;
+const rrAntes = (a, b, t) => { const v = rrVar(a, b); return `antes ${rrTxt(b, t)}${v == null ? "" : " · " + rrPct(v)}`; };
+const rrTemMargem = d => d.tipo === "servicos", rrMargem = m => m.cob > 0 ? m.sobra / m.cob : null;
+const rrFiltros = d => [d.f.navio, d.f.nome].filter(Boolean).join(" · ");
+function rrPreset(p){ const h = parse(today()), y = h.getFullYear(), m = h.getMonth(); const r = {mes:[new Date(y, m, 1), new Date(y, m + 1, 0)], mesant:[new Date(y, m - 1, 1), new Date(y, m, 0)], tri:[new Date(y, m - 2, 1), new Date(y, m + 1, 0)], ano:[new Date(y, 0, 1), new Date(y, 11, 31)], anoant:[new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)]}[p];
+  if (r){ $("#rr-de").value = iso(r[0]); $("#rr-ate").value = iso(r[1]); return; }
+  if (p === "tudo"){ const ds = [...allServ().map(s => s.data), ...allCaixa().map(c => c.data), ...navioStats().flatMap(n => n.faturas.map(f => f.data))].filter(dataIso).sort(); if (ds.length){ $("#rr-de").value = ds[0]; $("#rr-ate").value = ds[ds.length - 1]; } } }
+function rRelatorios(){
+  if (!$("#rr-de").value && !$("#rr-ate").value && $("#rr-preset").value !== "datas") rrPreset($("#rr-preset").value);
+  const tipo = $("#rr-tipo").value, serv = allServ();
+  setOpts("#rr-grupo", Object.entries(RR[tipo].grupos)); if (!$("#rr-grupo").value) $("#rr-grupo").selectedIndex = 0;
+  setOpts("#rr-navio", [["", "Todos"], ...[...new Set([...serv.map(s => s.navio), ...Object.values(naviosCfg()).map(n => n.nome)].filter(Boolean))].sort().map(n => [n, n])]);
+  setOpts("#rr-nome", [["", "Todos"], ...[...new Set(serv.map(s => s.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt")).map(n => [n, n])]);
+  $("#rr-navio").parentElement.hidden = tipo === "caixa"; $("#rr-nome").parentElement.hidden = tipo !== "servicos"; $$(".rr-cdatas").forEach(x => x.hidden = $("#rr-comp").value !== "datas");
+  const d = rrCalc(); S.rr = d; $("#rr-xls").disabled = $("#rr-pdf").disabled = !!d.erro || !d.linhas.length;
+  if (d.erro){ $("#rr-kpis").innerHTML = ""; $("#rr-nota").textContent = ""; $("#rr-table").innerHTML = `<div class="empty">${d.erro}</div>`; return; }
+  const {med} = d.R0, mg = rrTemMargem(d);
+  $("#rr-kpis").innerHTML = med.map(([k, h, t]) => `<div class="kpi"><div class="lbl">${h}</div><div class="v">${rrTxt(d.tot.a[k], t)}</div><div class="s">${d.cp ? rrAntes(d.tot.a[k], d.tot.b[k], t) : k === "sobra" && d.tot.a.cob > 0 ? "margem " + rrPct(rrMargem(d.tot.a)).replace("+", "") : ""}</div></div>`).join("");
+  const notas = [`Período: ${rrPer([d.de, d.ate])}${d.cp ? ` · comparado com ${rrPer(d.cp)}` : ""}.`];
+  if (d.ate >= today() && d.de <= today() && d.cp) notas.push("O período ainda não terminou, então a comparação é parcial.");
+  if (d.tipo === "servicos"){ notas.push("Sobra = cobrado menos custo da equipe, sem descontar imposto e outros custos."); if (d.A.some(r => r.d._ton) || d.B.some(r => r.d._ton)) notas.push("O valor da tonelagem entra inteiro no mês do último serviço do navio."); else if (d.f.nome) notas.push("Com filtro de prestador, o valor da tonelagem não entra."); }
+  if (d.fora) notas.push(`${d.fora} ${d.tipo === "notas" ? "nota" : "lançamento"}${d.fora > 1 ? "s" : ""} sem data${d.foraV ? ` (${R(d.foraV)})` : ""} ${d.fora > 1 ? "ficaram" : "ficou"} de fora.`);
+  $("#rr-nota").textContent = notas.join(" ");
+  const cel = (a, b, t) => `<td class="n">${rrTxt(a, t)}${d.cp ? `<div class="hint">${rrAntes(a, b, t)}</div>` : ""}</td>`, celM = m => mg ? `<td class="n">${rrMargem(m) == null ? "–" : Math.round(rrMargem(m) * 100) + "%"}</td>` : "";
+  $("#rr-table").innerHTML = d.linhas.length ? `<table><thead><tr><th>${esc(d.R0.grupos[d.grupo])}</th>${med.map(([, h]) => `<th class="n">${h}</th>`).join("")}${mg ? '<th class="n">Margem</th>' : ""}</tr></thead><tbody>${
+    d.linhas.map(l => `<tr${d.grupo === "navio" ? ` class="clickable" data-navio="${esc(l.nome)}"` : ""}><td><b>${esc(l.nome)}</b></td>${med.map(([k, , t]) => cel(l.a[k], l.b[k], t)).join("")}${celM(l.a)}</tr>`).join("")
+    }</tbody><tfoot><tr><td>Total (${d.linhas.length})</td>${med.map(([k, , t]) => cel(d.tot.a[k], d.tot.b[k], t)).join("")}${celM(d.tot.a)}</tr></tfoot></table>` : `<div class="empty">Nada neste período com esses filtros.</div>`;
+}
+async function rrXlsx(){ const d = S.rr, {med} = d.R0, gr = d.R0.grupos[d.grupo];
+  const cols = [{h:gr, v:l => l.nome, w:28}];
+  for (const [k, h, t] of med){ cols.push({h:d.cp ? h + " (atual)" : h, v:l => l.a[k], t, soma:true, k:"a" + k});
+    if (d.cp) cols.push({h:h + " (anterior)", v:l => l.b[k], t, soma:true, k:"b" + k}, {h:h + ": diferença", v:l => l.a[k] - l.b[k], t, soma:true, k:"d" + k}, {h:h + ": variação", v:l => rrVar(l.a[k], l.b[k]), t:"pct", t:"pct", fr:rrVar(d.tot.a[k], d.tot.b[k]), ft:r => `IF(${r["b" + k]}=0,"",${r["d" + k]}/ABS(${r["b" + k]}))`}); }
+  if (rrTemMargem(d)){ cols.push({h:d.cp ? "Margem (atual)" : "Margem", v:l => rrMargem(l.a), t:"pct", fr:rrMargem(d.tot.a), ft:r => `IF(${r.acob}>0,${r.asobra}/${r.acob},"")`}); if (d.cp) cols.push({h:"Margem (anterior)", v:l => rrMargem(l.b), t:"pct", fr:rrMargem(d.tot.b), ft:r => `IF(${r.bcob}>0,${r.bsobra}/${r.bcob},"")`}); }
+  const det = {servicos:() => colsServ(tonSet()),
+    notas:() => [{h:"Data", v:x => x.data, t:"data"}, {h:"Nota", v:x => x.nf, w:12}, {h:"Navio", v:x => x.navio, w:24}, {h:"Cliente", v:x => x.tomador?.nome, w:36}, {h:"Valor", v:x => +x.valor || 0, t:"moeda", soma:true}, {h:"Situação", v:x => x.recebido ? "Recebida" : "A receber", w:13}, {h:"Recebida em", v:x => x.recebidoEm, t:"data"}],
+    caixa:() => [{h:"Data", v:c => c.data, t:"data"}, {h:"Descrição", v:c => c.descricao, w:40}, {h:"Tipo", v:c => c.tipo, w:22}, {h:"Obs.", v:c => c.obs, w:28}, {h:"Entrada", v:c => +c.entrada || null, t:"moeda", soma:true}, {h:"Saída", v:c => +c.saida || null, t:"moeda", soma:true}]}[d.tipo]();
+  const fl = rrFiltros(d), per = rrPer([d.de, d.ate]);
+  const abas = [{nome:"Resumo", titulo:`${d.R0.nome} por ${gr.toLowerCase()}`, sub:[per, d.cp && "comparado com " + rrPer(d.cp), fl].filter(Boolean).join(" · "), linhas:d.linhas, cols},
+    {nome:d.cp ? "Detalhe atual" : "Detalhe", titulo:"Lançamentos do período", sub:[per, fl].filter(Boolean).join(" · "), linhas:d.A.map(r => r.d), cols:det}];
+  if (d.cp) abas.push({nome:"Detalhe anterior", titulo:"Lançamentos do período de comparação", sub:[rrPer(d.cp), fl].filter(Boolean).join(" · "), linhas:d.B.map(r => r.d), cols:det});
+  await xlsxTabelas(`4sides-relatorio-${d.tipo}-${d.grupo}-${d.de}-a-${d.ate}`, abas); }
+async function rrPdf(){ const d = S.rr, {med} = d.R0, gr = d.R0.grupos[d.grupo], mg = rrTemMargem(d);
+  await carregaJs(CDN + "jspdf/2.5.1/jspdf.umd.min.js"); await carregaJs(CDN + "jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
+  const logo = await logoJpeg(), doc = new window.jspdf.jsPDF({orientation:"landscape", unit:"mm", format:"a4", compress:true}), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+  doc.addImage(logo, "JPEG", M - 1, 6, 22, 22); doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(...rgb(RC.tinta)); doc.text(`${d.R0.nome} por ${gr.toLowerCase()}`, M + 25, 15);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...rgb(RC.grafite)); doc.text([rrPer([d.de, d.ate]), rrFiltros(d)].filter(Boolean).join("  ·  "), M + 25, 21); if (d.cp) doc.text("Comparado com " + rrPer(d.cp), M + 25, 26);
+  doc.text("Emitido em " + fd(today()), W - M, 15, {align:"right"});
+  const c = (a, b, t) => rrTxt(a, t) + (d.cp ? "\n" + rrAntes(a, b, t) : ""), lin = (nome, l) => [nome, ...med.map(([k, , t]) => c(l.a[k], l.b[k], t)), ...(mg ? [rrMargem(l.a) == null ? "-" : Math.round(rrMargem(l.a) * 100) + "%"] : [])];
+  doc.autoTable({head:[[gr, ...med.map(m => m[1]), ...(mg ? ["Margem"] : [])]], body:d.linhas.map(l => lin(l.nome, l)), foot:[lin(`TOTAL (${d.linhas.length})`, d.tot)], showFoot:"lastPage", startY:32, margin:{top:14, left:M, right:M, bottom:16}, theme:"plain", rowPageBreak:"avoid",
+    styles:{font:"helvetica", fontSize:d.cp ? 7.4 : 8.6, cellPadding:1.8, textColor:rgb(RC.tinta), lineColor:rgb(RC.linha), valign:"middle", halign:"right"}, columnStyles:{0:{halign:"left", fontStyle:"bold"}}, headStyles:{fillColor:rgb(RC.tinta), textColor:255, fontStyle:"bold"},
+    bodyStyles:{lineWidth:{bottom:0.15}}, alternateRowStyles:{fillColor:rgb(RC.zebra)}, footStyles:{fillColor:rgb(RC.claro), textColor:rgb(RC.tinta), fontStyle:"bold"}, didParseCell:h => { if (h.column.index === 0) h.cell.styles.halign = "left"; }});
+  const pags = doc.getNumberOfPages(), nota = doc.splitTextToSize($("#rr-nota").textContent, W - M * 2 - 30);
+  for (let i = 1; i <= pags; i++){ doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...rgb(RC.cinza)); doc.text(nota, M, H - 9); doc.text(`Página ${i} de ${pags}`, W - M, H - 6, {align:"right"}); }
+  doc.save(`4sides-relatorio-${d.tipo}-${d.grupo}-${d.de}-a-${d.ate}.pdf`); }
+$("#rr-preset").addEventListener("change", e => { rrPreset(e.target.value); rRelatorios(); });
+["#rr-de", "#rr-ate"].forEach(s => $(s).addEventListener("change", () => { $("#rr-preset").value = "datas"; rRelatorios(); }));
+["#rr-tipo", "#rr-grupo", "#rr-navio", "#rr-nome", "#rr-comp", "#rr-cde", "#rr-cate"].forEach(s => $(s).addEventListener("change", rRelatorios));
+$("#rr-xls").addEventListener("click", e => gerando(e.target, rrXlsx));
+$("#rr-pdf").addEventListener("click", e => gerando(e.target, rrPdf));
 
 /* ---------- CADASTROS ---------- */
 function rCadastros(){
