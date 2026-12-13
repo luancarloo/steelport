@@ -347,6 +347,7 @@ body{margin:0}
       <button class="btn sm" data-bulk="pago" disabled>Marcar pago</button>
       <button class="btn sm" data-bulk="apagar" disabled>Voltar para a pagar</button>
       <button class="btn sm" id="s-dup" disabled title="Copia as linhas selecionadas (a equipe) para outros dias">Duplicar para outros dias</button>
+      <button class="btn sm" type="button" id="s-conf" title="Lista as diárias a faturar com valor diferente da tabela de preços">Conferir valores com a tabela</button>
       <span style="flex:1"></span>
       <label class="so-mob">Ordenar <select id="s-ord-mob" aria-label="Ordenar por"></select></label>
       <button class="btn sm" id="s-csv">Exportar CSV</button>
@@ -494,6 +495,7 @@ body{margin:0}
         <p class="hint" style="margin:-6px 0 10px">Edite o valor e o campo sai do foco para salvar. Novos lançamentos usam estes valores; os antigos não mudam.</p>
         <div class="fld" style="max-width:200px;margin-bottom:10px"><label for="tp-funcao">Função</label><select id="tp-funcao"><option>OPERADOR</option><option>CONFERENTE</option><option>AUXILIAR</option></select></div>
         <div class="tbl-wrap" id="tp-table"></div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" type="button" id="tp-conf">Conferir diárias a faturar com esta tabela</button></div>
       </div>
       <div class="panel">
         <h3>Imposto</h3>
@@ -995,6 +997,53 @@ $$("#s-bulk [data-bulk]").forEach(b => b.addEventListener("click", async () => {
   const patch = k === "fat" ? {fat:"FATURADO"} : k === "pago" ? {pag:"PAGO", pagoEm:fridayOf(today())} : {pag:"A PAGAR", pagoEm:null};
   await patchServ(items, patch); SF.sel.clear(); toast(`${items.length} lançamentos atualizados.`);
 }));
+// Conferir as diárias a faturar com a tabela de preços (as já faturadas e as da tonelagem ficam de fora)
+function difTabela(){
+  const T = tonSet(), dif = [], semPreco = [];
+  for (const s of allServ()){ if (s.fat === "FATURADO" || T.has(s)) continue;
+    const p = preco(s.funcao, String(s.periodo || "").toLowerCase(), s.dia || "Normal");
+    if (!p || !(p.valor > 0)) semPreco.push(s); else if (Math.abs((+s.valor || 0) - p.valor) > .004) dif.push({s, novo:p.valor, desce:(+s.valor || 0) > p.valor}); }
+  dif.sort((a, b) => (a.s.navio || "").localeCompare(b.s.navio || "", "pt") || a.s.data.localeCompare(b.s.data) || (a.s.nome || "").localeCompare(b.s.nome || "", "pt"));
+  return {dif, semPreco};
+}
+function abrirConferencia(){
+  const {dif, semPreco} = difTabela(), nDesce = dif.filter(d => d.desce).length;
+  // Diária com mais de 90 dias pode ser de antes do último reajuste da tabela: não vem marcada
+  const corte = iso(new Date(Date.now() - 90 * 864e5)), antiga = d => d.s.data < corte, nAntigas = dif.filter(d => !d.desce && antiga(d)).length;
+  const sem = semPreco.length ? `<p class="hint">${semPreco.length} diária${semPreco.length > 1 ? "s" : ""} a faturar sem preço na tabela para a combinação de função, período e dia: ${esc(semPreco.slice(0, 8).map(s => `${s.navio} ${fds(s.data)} ${s.nome}`).join("; "))}${semPreco.length > 8 ? "…" : ""}</p>` : "";
+  if (!dif.length){ showDialog("Conferir valores com a tabela", `<p>Todas as diárias a faturar com preço cadastrado estão iguais à tabela.</p>${sem}`); return; }
+  const navios = [...new Set(dif.map(d => d.s.navio))];
+  const linha = ({s, novo, desce}, i) => `<tr><td><input type="checkbox" data-cfid="${s.id}" data-cfgrupo="${i}" ${desce || antiga({s}) ? "" : "checked"} aria-label="Corrigir ${esc(s.nome)} em ${fd(s.data)}"></td><td class="n">${R(s.valor)}</td><td class="n">${R(novo)}</td><td class="n" style="color:var(--${desce ? "bad" : "good"})">${desce ? "" : "+"}${R(novo - (+s.valor || 0))}</td><td class="num">${fd(s.data)}</td><td>${esc(s.nome)}</td><td>${esc(cap(s.funcao))}</td><td class="mono">${esc(s.periodo)}</td><td>${esc(s.dia || "Normal")}</td></tr>`;
+  showDialog("Conferir valores com a tabela", `
+    <p style="margin:0">${dif.length} diária${dif.length > 1 ? "s" : ""} a faturar com valor diferente da tabela. Marque as que devem passar para o valor da tabela.</p>
+    ${nDesce ? `<p class="ro-note" style="margin:0">${nDesce} ${nDesce > 1 ? "estão" : "está"} com valor <b>maior</b> que o da tabela e ${nDesce > 1 ? "vieram desmarcadas" : "veio desmarcada"}. Antes de baixar, confira se a Tabela de preços em Cadastros está atualizada.</p>` : ""}
+    ${nAntigas ? `<p class="ro-note" style="margin:0">${nAntigas} ${nAntigas > 1 ? "têm" : "tem"} mais de 90 dias e ${nAntigas > 1 ? "vieram desmarcadas" : "veio desmarcada"}: ${nAntigas > 1 ? "podem" : "pode"} ser de antes do último reajuste.</p>` : ""}
+    <div class="tbl-wrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th></th><th class="n">Atual</th><th class="n">Tabela</th><th class="n">Diferença</th><th>Data</th><th>Prestador</th><th>Função</th><th>Período</th><th>Dia</th></tr></thead><tbody>
+    ${navios.map((nv, i) => `<tr><td><input type="checkbox" data-cfnavio="${i}" aria-label="Marcar todas de ${esc(nv)}"></td><td colspan="8"><b>${esc(nv)}</b></td></tr>` + dif.filter(d => d.s.navio === nv).map(d => linha(d, i)).join("")).join("")}
+    </tbody></table></div>${sem}
+    <p id="cf-resumo" style="font-weight:600;margin:0"></p>
+    <div class="row"><button class="btn pri" type="button" id="cf-ok">Corrigir</button><button class="btn" type="button" id="cf-cancel">Cancelar</button></div>`);
+  const marcadas = () => { const ids = new Set($$("#dlg-b [data-cfid]").filter(c => c.checked).map(c => c.dataset.cfid)); return dif.filter(d => ids.has(d.s.id)); };
+  const grupo = i => $$(`#dlg-b [data-cfgrupo="${i}"]`);
+  const upd = () => { const m = marcadas(), t = sum(m, d => d.novo - (+d.s.valor || 0));
+    $$("#dlg-b [data-cfnavio]").forEach(c => { const g = grupo(c.dataset.cfnavio), q = g.filter(x => x.checked).length; c.checked = q === g.length; c.indeterminate = q > 0 && q < g.length; });
+    $("#cf-resumo").textContent = m.length ? `${m.length} marcada${m.length > 1 ? "s" : ""} · total a faturar muda em ${t > 0 ? "+" : ""}${R(t)}` : "Nenhuma marcada.";
+    $("#cf-ok").textContent = `Corrigir ${m.length} diária${m.length === 1 ? "" : "s"}`; $("#cf-ok").disabled = !m.length || !canWrite; };
+  $$("#dlg-b [data-cfid]").forEach(c => c.addEventListener("change", upd));
+  $$("#dlg-b [data-cfnavio]").forEach(c => c.addEventListener("change", () => { grupo(c.dataset.cfnavio).forEach(x => x.checked = c.checked); upd(); }));
+  $("#cf-cancel").addEventListener("click", () => $("#dlg").close());
+  $("#cf-ok").addEventListener("click", async () => { const b = $("#cf-ok"); b.disabled = true; b.textContent = "Corrigindo…";
+    // Só grava o que continua como foi mostrado: a diária pode ter sido faturada ou editada com a janela aberta
+    const agora = new Map(difTabela().dif.map(d => [d.s.id, d])), m = marcadas();
+    const ok = m.filter(d => { const a = agora.get(d.s.id); return a && a.novo === d.novo && (+a.s.valor || 0) === (+d.s.valor || 0); });
+    const porValor = {}; for (const d of ok) (porValor[d.novo] ||= []).push(d.s);
+    try { for (const [v, its] of Object.entries(porValor)) await patchServ(its, {valor:+v}); } catch (e) { abrirConferencia(); return; }
+    $("#dlg").close(); const pulou = m.length - ok.length;
+    toast(`${ok.length} diária${ok.length === 1 ? " corrigida" : "s corrigidas"}.${pulou ? ` ${pulou} mudou nesse meio tempo e ficou de fora: confira de novo.` : ""}`); });
+  upd();
+}
+$("#s-conf").addEventListener("click", abrirConferencia);
+$("#tp-conf").addEventListener("click", abrirConferencia);
 // Duplicar a equipe selecionada para outros dias
 const chaveEquipe = s => [s.navio, (s.nome || "").toLowerCase(), s.funcao, s.periodo, s.terminal || "", s.requisitante || "", s.descricao || ""].join("|");
 function abrirDuplicar(){
