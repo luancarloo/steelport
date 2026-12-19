@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.43 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.44 · Acesso restrito</div>
   </div>
 </div>
 
@@ -1594,6 +1594,10 @@ body{
             <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:14px;font-weight:600;color:var(--text);">
               <input type="checkbox" id="perm-cg-relatorio" style="accent-color:#f97316;width:16px;height:16px;"> 📊 CG · Relatório
             </label>
+            <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:14px;font-weight:600;color:var(--text);"
+                   title="Edita e exclui lançamento de qualquer usuário na Carga Geral. Tudo fica na auditoria.">
+              <input type="checkbox" id="perm-cg-supervisor" style="accent-color:#f97316;width:16px;height:16px;"> 🧑‍💼 CG · Supervisor
+            </label>
           </div>
         </div>
         <!-- ARMAZÉNS PERMITIDOS -->
@@ -2087,6 +2091,8 @@ function canAccess(mod){
   if(mod==='followup')   return (perms.followup    === true);
   if(mod==='carga-geral')return (perms.cargaGeral===true || perms.cgRelatorio===true);
   if(mod==='granel')     return (perms.granel      === true);
+  // supervisor da Carga Geral entra no módulo como qualquer operador dela
+  if(mod==='carga-geral'&&perms.cgSupervisor===true) return true;
   if(mod==='bordo')      return (perms.bordo       === true);
   return false;
 }
@@ -2184,6 +2190,7 @@ async function saveUser(){
         cargaGeral:  document.getElementById('perm-carga-geral').checked,
         granel:      document.getElementById('perm-granel').checked,
         bordo:       document.getElementById('perm-bordo').checked,
+        cgSupervisor:document.getElementById('perm-cg-supervisor').checked,
         cgRelatorio: document.getElementById('perm-cg-relatorio').checked
       };
   // Armazéns permitidos (vazio = todos)
@@ -2237,6 +2244,7 @@ function editUser(id){
     document.getElementById('perm-carga-geral').checked   = u.perms?.cargaGeral  === true;
     document.getElementById('perm-granel').checked        = u.perms?.granel      === true;
     document.getElementById('perm-bordo').checked         = u.perms?.bordo       === true;
+    document.getElementById('perm-cg-supervisor').checked = u.perms?.cgSupervisor=== true;
     document.getElementById('perm-cg-relatorio').checked  = u.perms?.cgRelatorio === true;
   }
   // Populate armazens
@@ -2281,6 +2289,7 @@ function clearUserForm(){
   document.getElementById('perm-carga-geral').checked=false;
   document.getElementById('perm-granel').checked=false;
   document.getElementById('perm-bordo').checked=false;
+  document.getElementById('perm-cg-supervisor').checked=false;
   document.getElementById('perm-cg-relatorio').checked=false;
   // Deselect all armazens (= access to all)
   const sel=document.getElementById('uf-armazens');
@@ -16134,6 +16143,21 @@ function cgQtdExpedida(bl, descricao){
 function cgSaldoDescarga(item){ return Math.max(0,(item.qtd_total||0)-cgQtdDescarregada(item.bl,item.descricao)); }
 function cgSaldoArmazem(item){  return Math.max(0,cgQtdDescarregada(item.bl,item.descricao)-cgQtdExpedida(item.bl,item.descricao)); }
 // Agrega quantidades por BL|DESCRIÇÃO em um só passe (evita varredura por item → O(n) em vez de O(n²)).
+// Quem pode mexer em lançamento dos OUTROS na Carga Geral.
+// Antes era só o administrador: o conferente mexia no que ele mesmo lançou e mais nada,
+// e todo acerto de turno virava pedido para o admin. O supervisor (perms.cgSupervisor)
+// agora edita e exclui qualquer lançamento — continua tudo registrado na auditoria,
+// com o nome de quem mexeu.
+function cgPodeEditarDeTodos(){
+  if(!session) return false;
+  if(session.role==='admin') return true;
+  return (session.perms||{}).cgSupervisor===true;
+}
+function cgPodeMexer(reg){
+  if(cgPodeEditarDeTodos()) return true;
+  return !!(reg && reg.created_by && reg.created_by===session?.nome);
+}
+
 function _cgQtyKey(bl,desc){ return String(bl||'').toUpperCase()+'|'+String(desc||'').toUpperCase(); }
 function _cgBuildQtyMap(arr){
   const m=Object.create(null);
@@ -19732,7 +19756,7 @@ function renderCgDescHoje(){
   el.innerHTML=`<div style="overflow-x:auto;"><table style="min-width:1000px;">
     <thead><tr><th>BL</th><th>NAVIO</th><th>PRODUTO</th><th>DESCRIÇÃO</th><th>QTD</th><th>PESO (kg)</th><th>VEÍCULO</th><th>MOTORISTA</th><th>PRAÇA</th><th>PERÍODO</th><th>TPA</th><th>OBS</th><th>USUÁRIO</th><th></th></tr></thead>
     <tbody>${lista.map((r,i)=>{
-      const canAct=isAdmin||(r.created_by&&r.created_by===session?.nome);
+      const canAct=cgPodeMexer(r);
       return `<tr style="${i%2===0?'background:var(--surface2)':''}">
       <td style="font-weight:700;font-family:'JetBrains Mono',monospace;white-space:nowrap;">${_esc(r.bl)}</td>
       <td>${_esc(r.navio)||'—'}</td>
@@ -19761,8 +19785,8 @@ async function _cgExcluirReg(modo, id){
   const rotulo = isDesc ? 'descarga' : 'expedição';
   const rec    = arr.find(r=>r.id===id);
   if(!rec){ showToast('Registro não encontrado.','#e05c1a','#fff'); return; }
-  if(session?.role!=='admin' && rec.created_by && rec.created_by!==session?.nome){
-    showToast('Sem permissão: você só pode excluir seus próprios registros.','#e05c1a','#fff'); return;
+  if(!cgPodeMexer(rec)){
+    showToast('Sem permissão: você só pode excluir seus próprios registros. Supervisor e administrador podem excluir os dos outros.','#e05c1a','#fff'); return;
   }
   if(!confirm(`Excluir este registro de ${rotulo}?
 
@@ -19850,7 +19874,7 @@ function renderCgExpHoje(){
   el.innerHTML=`<div style="overflow-x:auto;"><table style="min-width:1000px;">
     <thead><tr><th>BL</th><th>NAVIO</th><th>PRODUTO</th><th>DESCRIÇÃO</th><th>QTD</th><th>PESO (kg)</th><th>⚖ PESAGEM PORTO</th><th>VEÍCULO</th><th>MOTORISTA</th><th>DESTINO</th><th>PERÍODO</th><th>TPA</th><th>OBS</th><th>USUÁRIO</th><th></th></tr></thead>
     <tbody>${lista.map((r,i)=>{
-      const canAct=isAdmin||(r.created_by&&r.created_by===session?.nome);
+      const canAct=cgPodeMexer(r);
       return `<tr style="${i%2===0?'background:var(--surface2)':''}">
       <td style="font-weight:700;font-family:'JetBrains Mono',monospace;white-space:nowrap;">${_esc(r.bl)}</td>
       <td>${_esc(r.navio)||'—'}</td>
@@ -19927,8 +19951,8 @@ function editarCgReg(modo,id){
   const rec=arr.find(r=>r.id===id);
   if(!rec){showToast('Registro não encontrado.','#e05c1a','#fff');return;}
   const isAdmin=session?.role==='admin';
-  if(!isAdmin&&rec.created_by&&rec.created_by!==session?.nome){
-    showToast('Sem permissão: você só pode editar seus próprios registros.','#e05c1a','#fff');return;
+  if(!cgPodeMexer(rec)){
+    showToast('Sem permissão: você só pode editar seus próprios registros. Supervisor e administrador podem editar os dos outros.','#e05c1a','#fff');return;
   }
   document.getElementById('cg-edit-id').value=id;
   document.getElementById('cg-edit-modo').value=modo;
@@ -19956,6 +19980,15 @@ function editarCgReg(modo,id){
     document.getElementById('cg-edit-destino').value=rec.destino||'';
     if(armazDiv)armazDiv.style.display='none';
     if(destDiv)destDiv.style.display='';
+  }
+  // de quem é o lançamento: supervisor costuma editar o do colega
+  const _dono=document.getElementById('cg-edit-dono');
+  if(_dono){
+    const meu = rec.created_by===session?.nome;
+    _dono.innerHTML = rec.created_by
+      ? (meu ? `<span style="color:var(--muted);">lançado por você${rec.data?' em '+_esc(rec.data.split('-').reverse().join('/')):''}</span>`
+             : `<span style="color:var(--accent);">⚠ lançamento de <b>${_esc(rec.created_by)}</b>${rec.data?' em '+_esc(rec.data.split('-').reverse().join('/')):''} — a alteração fica no histórico com o seu nome</span>`)
+      : '';
   }
   document.getElementById('modal-cg-edit').classList.add('open');
 }
@@ -22601,6 +22634,7 @@ alter table users add column if not exists email text;
     <div class="modal-body">
       <input type="hidden" id="cg-edit-id">
       <input type="hidden" id="cg-edit-modo">
+      <div id="cg-edit-dono" style="font-size:11px;font-family:'JetBrains Mono',monospace;margin-bottom:.6rem;line-height:1.5;"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
         <div class="form-group" style="grid-column:1/-1;">
           <label>BL *</label>
