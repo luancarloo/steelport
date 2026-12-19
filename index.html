@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.44 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.45 · Acesso restrito</div>
   </div>
 </div>
 
@@ -5741,6 +5741,7 @@ function _cgTicketCorpo(t){
   <div class="sep">${DLINE}</div>
   <div class="tnum">${ticketNum}</div>
   <div class="tdate">${new Date().toLocaleString('pt-BR').toUpperCase()}</div>
+  ${t.atualizado?`<div style="font-size:12px;font-weight:900;border:2px solid #000;padding:2px 4px;margin:3px 0;">↻ TICKET ATUALIZADO<br>${new Date(t.atualizado.em).toLocaleString('pt-BR').toUpperCase()} POR ${escapeHtml(String(t.atualizado.por||'-').toUpperCase())}<br>SUBSTITUI A VIA ANTERIOR</div>`:''}
   <div class="sep">${LINE}</div>
 
   <div class="stitle">OPERADOR</div>
@@ -19768,7 +19769,7 @@ function renderCgDescHoje(){
       <td>${_esc(r.armazem)||'—'}</td><td>${_esc(r.periodo)||'—'}</td>
       <td style="font-family:'JetBrains Mono',monospace;">${_esc(r.tpa)||'—'}</td><td>${_esc(r.obs)||'—'}</td>
       <td style="color:var(--muted);font-size:12px;">${_esc(r.created_by)||'—'}</td>
-      <td style="white-space:nowrap;"><button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="printCgTicketDescarga('${r.id}')" title="Imprimir ticket desta descarga">🖨</button>${canAct?`<button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="editarCgReg('desc','${r.id}')">✎</button>`:''} ${canAct?`<button class="btn btn-sm btn-danger" onclick="excluirCgDescarga('${r.id}')">✕</button>`:''}</td>
+      <td style="white-space:nowrap;"><button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="printCgTicketDescarga('${r.id}')" title="Imprimir o ticket como foi emitido">🖨</button><button class="btn btn-sm btn-info" style="margin-right:.2rem;" onclick="cgTicketAtualizado('desc','${r.id}')" title="Imprimir o ticket com os dados de agora (depois de uma correção)">↻🖨</button>${canAct?`<button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="editarCgReg('desc','${r.id}')">✎</button>`:''} ${canAct?`<button class="btn btn-sm btn-danger" onclick="excluirCgDescarga('${r.id}')">✕</button>`:''}</td>
     </tr>`;}).join('')}</tbody>
   </table></div>`;
 }
@@ -19896,7 +19897,8 @@ function renderCgExpHoje(){
       <td style="font-family:'JetBrains Mono',monospace;">${_esc(r.tpa)||'—'}</td><td>${_esc(r.obs)||'—'}</td>
       <td style="color:var(--muted);font-size:12px;">${_esc(r.created_by)||'—'}</td>
       <td style="white-space:nowrap;">
-        <button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="reprintCgTicketByExpId('${r.id}')">🖨</button>
+        <button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="reprintCgTicketByExpId('${r.id}')" title="Imprimir o ticket como foi emitido">🖨</button>
+        <button class="btn btn-sm btn-info" style="margin-right:.2rem;" onclick="cgTicketAtualizado('exp','${r.id}')" title="Imprimir o ticket com os dados de agora (depois de uma correção)">↻🖨</button>
         ${canAct?`<button class="btn btn-sm btn-secondary" style="margin-right:.2rem;" onclick="editarCgReg('exp','${r.id}')">✎</button>`:''}
         ${canAct?`<button class="btn btn-sm btn-danger" onclick="excluirCgExpedicao('${r.id}')">✕</button>`:''}
       </td>
@@ -19943,6 +19945,37 @@ async function reprintCgTicketByExpId(expId){
 }
 
 function excluirCgExpedicao(id){ _cgExcluirReg('exp', id); }
+
+// ── TICKET ATUALIZADO ────────────────────────────────────────────────────────
+// A reimpressão (🖨 das listas) mostra o ticket COMO FOI EMITIDO: ela lê o que ficou
+// guardado na tabela `tickets`. Depois de corrigir um lançamento — item, quantidade,
+// placa — o motorista precisa de um papel com o dado certo. Este aqui monta o ticket
+// com os registros de AGORA, mantendo o MESMO NÚMERO (é a mesma saída, corrigida) e
+// marcando no papel que foi atualizado, por quem e quando.
+async function cgTicketAtualizado(modo, id){
+  const arr = modo==='desc' ? cgDescargas : cgExpedicoes;
+  const rec = arr.find(r=>String(r.id)===String(id));
+  if(!rec){ showToast('Registro não encontrado.','#e05c1a','#fff'); return; }
+  const tipo   = modo==='desc' ? 'CGD' : 'CGX';
+  const irmaos = arr.filter(x=>_mesmoCarregamento(x, rec, 'created_at'));
+  const alvo   = irmaos.length ? irmaos : [rec];
+  const ids    = new Set(alvo.map(r=>String(r.id)));
+  let original = null;
+  try{ original = await _tkBuscarPorRegistros(tipo, ids); }catch(e){}
+  const t = {
+    ...(original||{}),
+    ticketNum: (original && original.ticketNum) || (tipo+' · ATUALIZADO'),
+    tipo, doc: modo==='desc' ? 'DESCARGA' : 'EXPEDICAO',
+    regs: alvo,
+    veiculo: rec.veiculo, motorista: rec.motorista,
+    destino: modo==='desc' ? (rec.armazem||'') : (rec.destino||''),
+    data: rec.data, periodo: rec.periodo, obs: rec.obs,
+    usuario: (original && original.usuario) || rec.created_by || '—',
+    atualizado: { em:new Date().toISOString(), por: session?.nome||'—' }
+  };
+  _renderCgTicketWindow(t);
+  showToast('🖨 Ticket atualizado'+(original?(' '+t.ticketNum):'')+' — confira antes de entregar.','#22c55e','#000');
+}
 
 
 // ── Edição de registros CG ────────────────────────────────────
@@ -20041,7 +20074,7 @@ function _cgEditItemInfo(){
     +`<br><span>peso: ${peso?peso.toLocaleString('pt-BR'):'—'} kg</span>`;
 }
 
-async function salvarEdicaoCgReg(){
+async function salvarEdicaoCgReg(imprimirTicket){
   const id=document.getElementById('cg-edit-id').value;
   const modo=document.getElementById('cg-edit-modo').value;
   const data=document.getElementById('cg-edit-data').value;
@@ -20095,6 +20128,7 @@ async function salvarEdicaoCgReg(){
   if(modo==='desc'){renderCgDescHoje();renderCgHistorico();}
   else{renderCgExpHoje();renderCgHistorico();}
   renderCgBanco(); updateCgStats();
+  if(imprimirTicket) cgTicketAtualizado(modo, id);
   if(mudouItem && typeof registrarAudit==='function')
     registrarAudit('cargaGeral', `Edição de ${modo==='desc'?'descarga':'expedição'} — item agora: ${blNovo} · ${descNovo} · ${qtdNova}`,
                    {id, bl:blNovo, descricao:descNovo, quantidade:qtdNova});
@@ -22698,6 +22732,7 @@ o</label>
     </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="closeModal('modal-cg-edit')">CANCELAR</button>
+      <button class="btn btn-info" onclick="salvarEdicaoCgReg(true)" title="Salva e abre o ticket com os dados corrigidos, no mesmo número">🖨 SALVAR E IMPRIMIR TICKET</button>
       <button class="btn btn-primary" onclick="salvarEdicaoCgReg()">✓ SALVAR</button>
     </div>
   </div>
