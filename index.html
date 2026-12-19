@@ -668,7 +668,7 @@ body{
     </div>
     <!-- VERSÃO DO SISTEMA: sobe a cada publicação (2.0.1, 2.0.2, ...).
          É a mesma versão do nome do cache no sw.js — os dois andam juntos. -->
-    <div class="login-footer">4SIDES · STEELPORT v2.1.41 · Acesso restrito</div>
+    <div class="login-footer">4SIDES · STEELPORT v2.1.43 · Acesso restrito</div>
   </div>
 </div>
 
@@ -12086,21 +12086,28 @@ function _fatCgPesoNoDia(bl, diaStr){
     .filter(r=>_fatNorm(r.bl)===nb && _fatNorm(r.descricao)===desc && r.data && cmp(r.data))
     .reduce((a,r)=>a+(parseFloat(r[campo])||0),0);
 
-  let total=0;
+  // LANÇAMENTO CRUZADO: itens com descrição parecida (2604A2061 x 2604A2062,
+  // 2605B2847 x 2605B2848) às vezes saem lançados um no lugar do outro. Isso deixa
+  // um item com saldo +1 e o outro com –1. Somando só os positivos, o BL parecia ter
+  // carga depois de toda ela sair e seguia gerando período (caso GSSWNOG38296A: a
+  // carga saiu em 06/11/2026 e ele cobrou mais dois períodos). O saldo negativo agora
+  // abate o positivo no total do BL — o que sobra é o que de fato está no armazém.
+  let positivo=0, negativo=0;
   for(const it of itens){
     const d=_fatNorm(it.descricao);
     const qtdEstoque = soma(D,d,x=>x<=diaStr,'quantidade') - soma(E,d,x=>x<diaStr,'quantidade');
-    if(qtdEstoque<=0) continue;                       // nada em estoque = peso zero
     const qtdTotal=parseFloat(it.qtd_total)||0;
     const pesoTotal=parseFloat(it.peso)||0;
-    if(qtdTotal>0 && pesoTotal>0){
-      total += (pesoTotal/qtdTotal) * qtdEstoque;     // proporcional ao que está no armazém
-    }else{
-      // banco sem peso: usa o que foi gravado nos lançamentos
-      total += Math.max(0, soma(D,d,x=>x<=diaStr,'peso_kg') - soma(E,d,x=>x<diaStr,'peso_kg'));
+    const porUn = (qtdTotal>0 && pesoTotal>0) ? (pesoTotal/qtdTotal) : 0;
+    if(qtdEstoque>0){
+      positivo += porUn ? porUn*qtdEstoque
+                        : Math.max(0, soma(D,d,x=>x<=diaStr,'peso_kg') - soma(E,d,x=>x<diaStr,'peso_kg'));
+    }else if(qtdEstoque<0){
+      negativo += porUn ? porUn*(-qtdEstoque)
+                        : Math.max(0, soma(E,d,x=>x<diaStr,'peso_kg') - soma(D,d,x=>x<=diaStr,'peso_kg'));
     }
   }
-  return Math.max(0, Math.round(total));
+  return Math.max(0, Math.round(positivo - negativo));
 }
 
 // Tonelagem total do BL na Carga Geral = soma do peso dos itens do banco.
@@ -12120,6 +12127,9 @@ function _fatCgLinhasNoDia(bl, diaStr){
     .reduce((a,r)=>a+(parseFloat(r[campo])||0),0));
   const D=(typeof cgDescargas!=='undefined'?cgDescargas:[]);
   const E=(typeof cgExpedicoes!=='undefined'?cgExpedicoes:[]);
+  // se o BL já zerou no líquido (ver _fatCgPesoNoDia), não há linha para cobrar:
+  // o que sobra em um item está sendo compensado pelo cruzamento em outro.
+  if(_fatCgPesoNoDia(bl, diaStr)<=0) return [];
   return itens.map(it=>{
     const d=_fatNorm(it.descricao);
     const qtd =soma(D,d,x=>x<=diaStr,'quantidade')-soma(E,d,x=>x<diaStr,'quantidade');
@@ -12171,6 +12181,27 @@ function _fatCgLinhasDescarregado(bl){
     return {descricao:it.descricao, unidade:it.unidade||'UN',
             qtd:Math.max(0,qtd), peso_kg:Math.max(0,Math.round(peso))};
   }).filter(l=>l.qtd>0 || l.peso_kg>0);
+}
+
+// Itens do BL com saldo NEGATIVO (expedido mais do que entrou): sinal de lançamento
+// no item errado. O faturamento compensa, mas o estoque por item fica torto — por
+// isso o card avisa, com os nomes, para alguém corrigir o lançamento.
+function _fatCgCruzados(bl){
+  const itens=_fatCgItens(bl);
+  if(!itens.length) return [];
+  const nb=_fatNorm(bl);
+  const D=(typeof cgDescargas!=='undefined'?cgDescargas:[]);
+  const E=(typeof cgExpedicoes!=='undefined'?cgExpedicoes:[]);
+  const soma=(arr,desc)=>(arr||[])
+    .filter(r=>_fatNorm(r.bl)===nb && _fatNorm(r.descricao)===desc)
+    .reduce((a,r)=>a+(parseFloat(r.quantidade)||0),0);
+  const out=[];
+  itens.forEach(it=>{
+    const d=_fatNorm(it.descricao);
+    const saldo=soma(D,d)-soma(E,d);
+    if(saldo<0) out.push({descricao:it.descricao, saldo});
+  });
+  return out;
 }
 
 // Resumo de quantidades da Carga Geral do BL (para status e badges).
@@ -12579,6 +12610,10 @@ function renderFaturamento(){
         <div style="font-family:'JetBrains Mono',monospace;font-weight:700;font-size:14px;color:var(--accent);">BL: ${_esc(bl)}</div>
         <div style="font-size:13px;color:var(--text);font-weight:600;">${_esc(cliente)}</div>
         ${cgClis.length>1?`<div title="Este BL tem itens de mais de um cliente: ${_esc(cgClis.join(' / '))}. A fatura sai em nome de um só — confira antes de cobrar." style="font-size:10px;padding:2px 8px;border-radius:3px;background:rgba(245,158,11,.15);color:#f59e0b;border:1px solid rgba(245,158,11,.4);font-family:'JetBrains Mono',monospace;">⚠ ${cgClis.length} CLIENTES NESTE BL</div>`:''}
+        ${(()=>{ const cruz=_fatCgCruzados(bl);
+          if(!cruz.length) return '';
+          const lista=cruz.map(c=>c.descricao+' ('+c.saldo+')').join(' | ');
+          return `<div title="Itens com saída maior que a entrada: ${_esc(lista)}. Quase sempre é lançamento no item errado entre descrições parecidas. O faturamento já compensa no total do BL, mas corrija o lançamento na Carga Geral." style="font-size:10px;padding:2px 8px;border-radius:3px;background:rgba(239,68,68,.12);color:var(--danger);border:1px solid rgba(239,68,68,.4);font-family:'JetBrains Mono',monospace;cursor:help;">⚠ ${cruz.length} ITEM(NS) COM LANÇAMENTO CRUZADO</div>`; })()}
         <div style="font-size:12px;color:var(--muted);">🚢 ${_esc(navio)}${viagem&&viagem!=='—'?' · '+_esc(viagem):''}</div>
         <div style="font-size:12px;color:var(--muted);">${_esc(produto)}</div>
         ${statusBadge}
@@ -19903,6 +19938,14 @@ function editarCgReg(modo,id){
   document.getElementById('cg-edit-motorista').value=rec.motorista||'';
   document.getElementById('cg-edit-obs').value=rec.obs||'';
   const _edTpa=document.getElementById('cg-edit-tpa'); if(_edTpa) _edTpa.value=rec.tpa||'';
+  // O ITEM lançado: sem estes campos o modal não mostrava o que foi registrado e
+  // só dava para mexer em data, veículo e observação.
+  _cgEditFillBLs(rec.bl);
+  _cgEditFillDescs(rec.bl, rec.descricao);
+  const _edQ=document.getElementById('cg-edit-qtd'); if(_edQ) _edQ.value=rec.quantidade??'';
+  const _tit=document.querySelector('#modal-cg-edit .modal-title');
+  if(_tit) _tit.textContent=(modo==='desc'?'✎ EDITAR DESCARGA':'✎ EDITAR EXPEDIÇÃO');
+  _cgEditItemInfo();
   const armazDiv=document.getElementById('cg-edit-armazem-row');
   const destDiv=document.getElementById('cg-edit-destino-row');
   if(modo==='desc'){
@@ -19915,6 +19958,54 @@ function editarCgReg(modo,id){
     if(destDiv)destDiv.style.display='';
   }
   document.getElementById('modal-cg-edit').classList.add('open');
+}
+
+// ── Item no modal de edição ─────────────────────────────────────────────────
+// Um registro = um item. Trocar de BL ou de descrição move o lançamento inteiro,
+// então navio, cliente, produto, unidade e o peso são recalculados pelo item novo.
+function _cgEditModo(){ return document.getElementById('cg-edit-modo')?.value||'desc'; }
+function _cgEditFillBLs(blAtual){
+  const sel=document.getElementById('cg-edit-bl'); if(!sel) return;
+  const bls=[...new Set(cgItems.map(i=>i.bl).filter(Boolean))].sort(_ordemNatural);
+  if(blAtual && !bls.some(b=>b===blAtual)) bls.unshift(blAtual);   // BL que saiu do banco
+  sel.innerHTML=bls.map(b=>`<option value="${_esc(b)}"${b===blAtual?' selected':''}>${_esc(b)}</option>`).join('');
+}
+function _cgEditFillDescs(bl, descAtual){
+  const sel=document.getElementById('cg-edit-desc'); if(!sel) return;
+  const descs=cgItems.filter(i=>i.bl===bl).map(i=>i.descricao).sort(_ordemNatural);
+  if(descAtual && !descs.includes(descAtual)) descs.unshift(descAtual);
+  sel.innerHTML=descs.map(d=>`<option value="${_esc(d)}"${d===descAtual?' selected':''}>${_esc(d)}</option>`).join('');
+}
+function _cgEditBLChange(){
+  const bl=document.getElementById('cg-edit-bl')?.value||'';
+  _cgEditFillDescs(bl, '');
+  _cgEditItemInfo();
+}
+// Quanto este registro pode ter, sem contar ele mesmo no saldo.
+function _cgEditSaldoDisponivel(item, rec){
+  if(!item) return 0;
+  const modo=_cgEditModo();
+  const base=modo==='desc'?cgSaldoDescarga(item):cgSaldoArmazem(item);
+  const mesmo = rec && _cgQtyKey(rec.bl,rec.descricao)===_cgQtyKey(item.bl,item.descricao);
+  return base + (mesmo ? (parseFloat(rec.quantidade)||0) : 0);
+}
+function _cgEditItemInfo(){
+  const el=document.getElementById('cg-edit-info'); if(!el) return;
+  const bl=document.getElementById('cg-edit-bl')?.value||'';
+  const desc=document.getElementById('cg-edit-desc')?.value||'';
+  const qtd=parseFloat(document.getElementById('cg-edit-qtd')?.value||'')||0;
+  const item=cgGetItemByBlDesc(bl,desc);
+  if(!item){ el.innerHTML='<span style="color:var(--danger);">⚠ item fora do banco</span>'; return; }
+  const id=document.getElementById('cg-edit-id')?.value;
+  const arr=_cgEditModo()==='desc'?cgDescargas:cgExpedicoes;
+  const rec=arr.find(r=>r.id===id);
+  const disp=_cgEditSaldoDisponivel(item, rec);
+  const pesoUnit=item.peso&&item.qtd_total?item.peso/item.qtd_total:0;
+  const peso=pesoUnit?Math.round(pesoUnit*qtd):0;
+  const excede=qtd>disp;
+  el.innerHTML=`<span style="color:${excede?'var(--danger)':'var(--success)'};">`
+    +(excede?'⚠ excede o disponível':'✓')+` ${disp} ${_esc(item.unidade||'UN')}</span>`
+    +`<br><span>peso: ${peso?peso.toLocaleString('pt-BR'):'—'} kg</span>`;
 }
 
 async function salvarEdicaoCgReg(){
@@ -19934,21 +20025,46 @@ async function salvarEdicaoCgReg(){
   const arr=modo==='desc'?cgDescargas:cgExpedicoes;
   const idx=arr.findIndex(r=>r.id===id);
   if(idx<0){showToast('Registro não encontrado.','#e05c1a','#fff');return;}
-  arr[idx]={...arr[idx],data,periodo,veiculo,motorista,obs,tpa,...(modo==='desc'?{armazem}:{destino})};
+
+  // ── ITEM: BL, descrição e quantidade ──
+  const blNovo  =(document.getElementById('cg-edit-bl')?.value||'').trim();
+  const descNovo=(document.getElementById('cg-edit-desc')?.value||'').trim();
+  const qtdNova =parseFloat(document.getElementById('cg-edit-qtd')?.value||'');
+  const item=cgGetItemByBlDesc(blNovo,descNovo);
+  if(!blNovo||!descNovo){ showToast('⚠ Escolha o BL e o item.','#e05c1a','#fff'); return; }
+  if(!item){ showToast('⚠ Este item não está no banco de itens.','#e05c1a','#fff'); return; }
+  if(isNaN(qtdNova)||qtdNova<=0){ showToast('⚠ Informe a quantidade.','#e05c1a','#fff'); return; }
+  const disp=_cgEditSaldoDisponivel(item, arr[idx]);
+  if(qtdNova>disp){
+    showToast(`⚠ Quantidade (${qtdNova}) acima do disponível (${disp} ${item.unidade||'UN'}).`,'#e05c1a','#fff');
+    return;
+  }
+  const pesoUnit=item.peso&&item.qtd_total?item.peso/item.qtd_total:0;
+  const pesoNovo=pesoUnit?Math.round(pesoUnit*qtdNova):(parseFloat(arr[idx].peso_kg)||0);
+  const mudouItem = _cgQtyKey(arr[idx].bl,arr[idx].descricao)!==_cgQtyKey(blNovo,descNovo)
+                 || (parseFloat(arr[idx].quantidade)||0)!==qtdNova;
+  const itemCampos={ bl:blNovo, descricao:descNovo, quantidade:qtdNova, peso_kg:pesoNovo,
+    navio:item.navio||'', cliente:item.cliente||'', produto:item.produto||'', unidade:item.unidade||'UN' };
+
+  arr[idx]={...arr[idx],data,periodo,veiculo,motorista,obs,tpa,...itemCampos,...(modo==='desc'?{armazem}:{destino})};
   _cgMarkEdited(id);
   if(modo==='desc')saveCgDescargas();else saveCgExpedicoes();
   closeModal('modal-cg-edit');
   if(SUPA_URL&&SUPA_KEY){
     const tbl=modo==='desc'?'bulk_descargas':'bulk_expedicoes';
     _cgSetSyncStatus('syncing');
-    const patch={data,periodo,veiculo,motorista,obs,...(_cgTpaCol[tbl]===true?{tpa}:{}),...(modo==='desc'?{armazem}:{destino})};
+    const patch={data,periodo,veiculo,motorista,obs,...itemCampos,
+      ...(_cgTpaCol[tbl]===true?{tpa}:{}),...(modo==='desc'?{armazem}:{destino})};
     supa(`${tbl}?id=eq.${id}`,{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify(patch)})
       .then(()=>{ _cgClearEdited(id); _cgSetSyncStatus('ok'); })
       .catch(e=>{_cgSetSyncStatus('error');showToast('Erro ao salvar no servidor: '+e.message,'#e05c1a','#fff');});
   }
   if(modo==='desc'){renderCgDescHoje();renderCgHistorico();}
   else{renderCgExpHoje();renderCgHistorico();}
-  updateCgStats();
+  renderCgBanco(); updateCgStats();
+  if(mudouItem && typeof registrarAudit==='function')
+    registrarAudit('cargaGeral', `Edição de ${modo==='desc'?'descarga':'expedição'} — item agora: ${blNovo} · ${descNovo} · ${qtdNova}`,
+                   {id, bl:blNovo, descricao:descNovo, quantidade:qtdNova});
   showToast('✓ Registro atualizado.','#22c55e','#000');
 }
 // ── Histórico ─────────────────────────────────────────────────
@@ -22480,12 +22596,27 @@ alter table users add column if not exists email text;
 
 <!-- MODAL: EDITAR REGISTRO CG -->
 <div class="modal-overlay" id="modal-cg-edit">
-  <div class="modal" style="max-width:520px;">
+  <div class="modal" style="max-width:620px;">
     <div class="modal-title">✎ EDITAR REGISTRO</div>
     <div class="modal-body">
       <input type="hidden" id="cg-edit-id">
       <input type="hidden" id="cg-edit-modo">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+        <div class="form-group" style="grid-column:1/-1;">
+          <label>BL *</label>
+          <select id="cg-edit-bl" onchange="_cgEditBLChange()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;"></select>
+        </div>
+        <div class="form-group" style="grid-column:1/-1;">
+          <label>Item / Descrição *</label>
+          <select id="cg-edit-desc" onchange="_cgEditItemInfo()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;"></select>
+        </div>
+        <div class="form-group">
+          <label>Quantidade *</label>
+          <input type="number" id="cg-edit-qtd" min="0" step="1" oninput="_cgEditItemInfo()" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
+        </div>
+        <div class="form-group" style="display:flex;align-items:flex-end;">
+          <div id="cg-edit-info" style="font-size:11px;font-family:'JetBrains Mono',monospace;line-height:1.6;color:var(--muted);padding-bottom:.6rem;"></div>
+        </div>
         <div class="form-group">
           <label>Data *</label>
           <input type="date" id="cg-edit-data" style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:8px;font-size:14px;outline:none;">
